@@ -16,6 +16,7 @@ import type { SkillButton } from "../side/TouchControls";
 import { World3D } from "./scene";
 import TouchControls3D from "./TouchControls3D";
 import { HintStrip } from "@/components/world/HintStrip";
+import { FpsWatch, getQualityChoice, onQualityChange, readDevice, startTier, stepDown } from "@/lib/quality";
 
 type GameState = Awaited<ReturnType<typeof getState>>;
 
@@ -149,6 +150,8 @@ export default function Game3D({
   const [engine, setEngine] = useState<Engine3D | null>(null);
   const [ready, setReady] = useState(false);
   const [artError, setArtError] = useState<string | null>(null);
+  /** The browser took the 3D drawing away (GPU reset, phone asleep): show a note and a way back. */
+  const [gpuLost, setGpuLost] = useState(false);
   /** Keys held for walking, the phone joystick, and the mouse buttons. */
   const moveKeys = useRef(new Set<"f" | "b" | "l" | "r">());
   const stick = useRef({ x: 0, y: 0 });
@@ -329,7 +332,10 @@ export default function Game3D({
         // the 3D view
         if (!canvasRef.current || !overlayRef.current) throw new Error("No screen to draw on");
         try {
-          worldRef.current = new World3D(canvasRef.current, overlayRef.current);
+          worldRef.current = new World3D(canvasRef.current, overlayRef.current, startTier(getQualityChoice(), readDevice()), (lost) => {
+            setGpuLost(lost);
+            if (lost) engineRef.current?.flush(); // keep the fight's progress if the page has to reload
+          });
         } catch {
           throw new Error("Your browser can't show 3D (WebGL is off)");
         }
@@ -661,6 +667,15 @@ export default function Game3D({
     if (attackSel >= 0 && !attackSkills().includes(attackSel)) setAttackSel(-1);
   }, [state, attackSel, attackSkills]);
 
+  // the graphics setting in the MENU applies at once
+  useEffect(
+    () =>
+      onQualityChange(() => {
+        worldRef.current?.setTier(startTier(getQualityChoice(), readDevice()));
+      }),
+    [],
+  );
+
   // ---------- the loop ----------
 
   useEffect(() => {
@@ -671,12 +686,15 @@ export default function Game3D({
     let lastSync = performance.now();
     let lastSave = 0;
     let deathHandled = 0;
+    const fps = new FpsWatch();
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
       const e = engineRef.current;
       const w = worldRef.current;
       const wrap = wrapRef.current;
       if (!e || !w || !wrap) return;
+      // running slowly on Auto: one step lower (glow off, fewer pixels) until it keeps up
+      if (getQualityChoice() === "auto" && w.tier !== "low" && fps.tick(now, now - last)) w.setTier(stepDown(w.tier));
       const dt = Math.min(100, now - last);
       last = now;
       e.paused = pausedRef.current;
@@ -711,7 +729,7 @@ export default function Game3D({
       const kind = ZONES[e.map.zoneId].kind;
       setMusic(kind === "town" ? "town" : kind === "dungeon" ? "cave" : "field");
       // size the 3D view to the screen
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const dpr = Math.min(w.maxDpr, window.devicePixelRatio || 1);
       const cw = wrap.clientWidth;
       const ch = wrap.clientHeight;
       const c = canvasRef.current!;
@@ -802,6 +820,15 @@ export default function Game3D({
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
       <canvas ref={overlayRef} className="pointer-events-none absolute inset-0 h-full w-full" />
       {!ready && <div className="absolute inset-0 flex items-center justify-center text-lg font-bold text-[#2f2a3b]">Loading…</div>}
+      {gpuLost && (
+        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-black/60 p-6 text-center text-white" role="alert" data-testid="gpu-lost">
+          <p className="text-lg font-bold">The 3D view paused</p>
+          <p className="text-sm">Your device needed the graphics back for a moment. It should return by itself.</p>
+          <button className="btn px-4 py-2" onClick={() => window.location.reload()}>
+            Reload the game
+          </button>
+        </div>
+      )}
 
       {/* left column: name, level, HP / MP / EXP, then hidden-skill hints, the dungeon room and what just happened */}
       <div className="pointer-events-none absolute left-2 top-2 flex w-[min(300px,40vw)] flex-col">

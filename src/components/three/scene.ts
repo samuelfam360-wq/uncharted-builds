@@ -9,6 +9,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { MONSTERS } from "@/lib/game/data/world";
+import { TIERS, type Tier } from "@/lib/quality";
 import { TILE3, type Map3D } from "@/lib/game/data/maps3d";
 import type { Look } from "../side/hero";
 import { makeScarAura, makeSlimeCoat } from "./effects";
@@ -151,20 +152,46 @@ export class World3D {
   /** Draws the scene with a soft glow around anything brighter than white (neon trims, weapons). */
   private composer: EffectComposer;
   private glowRing: THREE.Mesh | null = null;
+  /** The graphics quality in use (see src/lib/quality.ts). */
+  tier: Tier;
+  /** True while the browser has taken the 3D drawing away (GPU reset, too many tabs, phone asleep). */
+  gpuLost = false;
+  private offGpu: () => void;
 
   constructor(
     private canvas: HTMLCanvasElement,
     private overlayCanvas: HTMLCanvasElement,
+    tier: Tier = "high",
+    /** Told when the 3D drawing is lost (true) and when it comes back (false). */
+    onGpu?: (lost: boolean) => void,
   ) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    this.tier = tier;
+    const q = TIERS[tier];
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: q.antialias, powerPreference: "high-performance" });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = q.shadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.overlay = overlayCanvas.getContext("2d")!;
-    this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(4, 4, { samples: 4, type: THREE.HalfFloatType }));
+    this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(4, 4, { samples: q.antialias ? 4 : 0, type: THREE.HalfFloatType }));
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.2, 1.05));
     this.composer.addPass(new OutputPass());
+    // three.js rebuilds its GPU copies by itself once the drawing comes back; until then, don't draw
+    const lost = (ev: Event) => {
+      ev.preventDefault(); // lets the browser give the drawing back later
+      this.gpuLost = true;
+      onGpu?.(true);
+    };
+    const restored = () => {
+      this.gpuLost = false;
+      onGpu?.(false);
+    };
+    canvas.addEventListener("webglcontextlost", lost);
+    canvas.addEventListener("webglcontextrestored", restored);
+    this.offGpu = () => {
+      canvas.removeEventListener("webglcontextlost", lost);
+      canvas.removeEventListener("webglcontextrestored", restored);
+    };
     // the animated characters: until they load, the simple code-built ones are shown
     void loadPack();
     this.offPack = onPackReady(() => {
@@ -177,8 +204,8 @@ export class World3D {
     this.hemi = new THREE.HemisphereLight("#d8efff", "#86a86a", 1.5);
     this.scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight("#fff4de", 2.0);
-    this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.castShadow = q.shadows;
+    this.sun.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
     const sc = this.sun.shadow.camera;
     sc.left = -16;
     sc.right = 16;
@@ -212,6 +239,25 @@ export class World3D {
     m.rotation.x = -Math.PI / 2;
     m.renderOrder = 1;
     return m;
+  }
+
+  /** Change quality while playing: glow and sun shadows switch at once (edge smoothing stays as started). */
+  setTier(tier: Tier) {
+    if (tier === this.tier) return;
+    this.tier = tier;
+    const q = TIERS[tier];
+    this.renderer.shadowMap.enabled = q.shadows;
+    this.sun.castShadow = q.shadows;
+    if (this.sun.shadow.mapSize.x !== q.shadowMapSize) {
+      this.sun.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+  }
+
+  /** Highest pixel ratio for the current quality. */
+  get maxDpr() {
+    return TIERS[this.tier].maxDpr;
   }
 
   resize(w: number, h: number, dpr: number) {
@@ -587,7 +633,9 @@ export class World3D {
     this.sun.target.position.set(px, 0, pz);
     this.glow.position.set(px, 2.2, pz);
     this.sky.position.copy(this.camera.position);
-    this.composer.render();
+    if (this.gpuLost) return;
+    if (TIERS[this.tier].bloom) this.composer.render();
+    else this.renderer.render(this.scene, this.camera); // no glow pass: much cheaper on phones
     this.drawOverlay(e, now, info);
   }
 
@@ -1089,6 +1137,7 @@ export class World3D {
 
   dispose() {
     this.offPack();
+    this.offGpu();
     this.disposeGroup(this.mapGroup);
     this.composer.dispose();
     this.renderer.dispose();
