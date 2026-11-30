@@ -17,6 +17,7 @@ type View = "3d" | "2d";
 const VIEW_KEY = "ub-view";
 import { InputBus, useButtons, useKeyboard } from "./world/input";
 import SoundControls from "./world/SoundControls";
+import GraphicsControls from "./world/GraphicsControls";
 import { setMusic, sfx } from "@/lib/sound";
 import MenuPanels from "./world/MenuPanels";
 
@@ -206,6 +207,7 @@ export default function Game() {
           }}
         >
           <SoundControls />
+          <GraphicsControls />
           <MenuPanels state={state} busy={busy} inBattle={false} run={run} />
         </Sheet>
       )}
