@@ -443,7 +443,7 @@ export const SPECIES_COLOR: Record<string, string> = {
   thorn_wolf: "#7d8aa6",
   mire_bat: "#7b4fa8",
   moss_golem: "#8a8f86",
-  mirefang: "#3f5a52",
+  mirefang: "#3e2a43",
 };
 
 export interface MonsterModel {
@@ -865,35 +865,93 @@ export function makeMonster(species: string): MonsterModel {
       break;
     }
     case "mirefang": {
-      // a great swamp bulb on a thick stalk, with a fanged jaw and golden eyes
-      u = H;
-      g.add(at(blob(cyl(0.15, 0.225, 0.4, 20), dark), 0, 0.2, 0));
-      g.add(at(blob(sphere(0.5, 36), main), 0, 0.58, 0, [0.8, 0.6, 0.74]));
-      for (const [x, y, z, s] of [
-        [-0.17, 0.83, 0.02, 0.15],
-        [0.19, 0.8, -0.1, 0.12],
-        [0.02, 0.85, -0.17, 0.1],
-        [-0.3, 0.68, -0.12, 0.1],
+      // the Queen of the Hollow, as in her 2D art: a grown dark-plum wolf with a fluffy
+      // lavender ruff, a big bushy tail, amber eyes, a sly fang and a small tilted gold crown
+      u = H * 0.8;
+      const ruff = own("#b69cbc");
+      const ruffDark = own("#8a7092");
+      const paw = soft("#55465c");
+      // body: a long soft barrel with a paler belly
+      g.add(at(blob(sphere(0.5, 32), main), 0, 0.5, -0.12, [0.58, 0.52, 0.98]));
+      g.add(at(blob(sphere(0.5, 20), ruffDark), 0, 0.36, -0.05, [0.4, 0.22, 0.66]));
+      // the fluffy ruff: a soft pale bib from the cheeks down the chest, ending in little tufts
+      g.add(at(blob(sphere(0.5, 26), ruff), 0, 0.66, 0.3, [0.5, 0.5, 0.34]));
+      g.add(at(blob(sphere(0.5, 22), ruff), 0, 0.5, 0.34, [0.36, 0.34, 0.26]));
+      for (const x of [-1, 1]) g.add(at(blob(sphere(0.5, 18), ruff), x * 0.17, 0.62, 0.26, [0.3, 0.36, 0.3]));
+      for (const [x, y] of [
+        [-0.1, 0.36],
+        [0, 0.33],
+        [0.1, 0.36],
       ])
-        g.add(at(blob(sphere(0.5, 10), light, false), x, y, z, [s, s * 0.5, s]));
-      const tooth = soft("#fff6e0", 0.35);
-      jaw = new THREE.Group();
-      jaw.position.set(0, 0.5, 0.17);
-      jaw.add(at(blob(sphere(0.5, 22), dark), 0, -0.05, 0.11, [0.56, 0.22, 0.47]));
-      for (let i = -2; i <= 2; i++) jaw.add(at(blob(cone(0.034, 0.09, 12), tooth), i * 0.085, 0.06, 0.3 - Math.abs(i) * 0.02));
-      g.add(jaw);
-      for (let i = -2; i <= 2; i++) g.add(at(blob(cone(0.034, 0.09, 12), tooth), i * 0.085, 0.5, 0.35 - Math.abs(i) * 0.02).rotateX(Math.PI));
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
-        const leaf = at(blob(sphere(0.5, 12), own("#5c9a56")), Math.sin(a) * 0.36, 0.06, Math.cos(a) * 0.36, [0.26, 0.06, 0.47]);
-        leaf.rotation.y = a;
-        g.add(leaf);
+        g.add(at(blob(cone(0.06, 0.14, 12), ruff), x, y, 0.38).rotateX(Math.PI - 0.3));
+      const head = new THREE.Group();
+      head.position.set(0, 0.92, 0.36);
+      g.add(head);
+      head.add(at(blob(sphere(0.5, 32), main), 0, 0, 0, [0.7, 0.6, 0.62]));
+      for (const x of [-1, 1]) {
+        // cheek fluff
+        head.add(at(blob(sphere(0.5, 16), ruffDark), x * 0.27, -0.13, 0.02, [0.24, 0.22, 0.26]));
+        // tall pointed ears, pale inside
+        const ear = at(blob(cone(0.14, 0.38, 16), main), x * 0.2, 0.33, -0.06);
+        ear.rotation.z = -x * 0.22;
+        ear.add(at(blob(cone(0.085, 0.26, 12), soft("#a98aa8"), false), 0, -0.03, 0.05));
+        head.add(ear);
       }
-      addEyes(g, 0.17, 0.17, 0.72, 0.29, "#ffb000", -0.35);
-      for (const x of [-1, 1]) g.add(at(brow(0.17, x), x * 0.17, 0.835, 0.25));
-      addBlush(g, 0.1, 0.31, 0.63, 0.2, 0.9);
-      face = new THREE.Vector3(0, 0.72, 0.3);
-      top = new THREE.Vector3(0, 0.875, 0);
+      // muzzle, nose, a sly smile with one fang
+      head.add(at(blob(sphere(0.5, 18), own("#5a4362")), 0, -0.11, 0.27, [0.26, 0.19, 0.38]));
+      head.add(at(blob(sphere(0.5, 10), flat("#24182a")), 0, -0.07, 0.455, [0.075, 0.055, 0.055]));
+      head.add(at(blob(cone(0.02, 0.055, 10), flat("#fff6e8"), false), 0.05, -0.19, 0.4).rotateX(Math.PI));
+      addEyes(head, 0.15, 0.16, 0.03, 0.27, "#e39a24");
+      // half-closed lids for her confident look
+      for (const e of eyes.slice(-2)) e.add(at(blob(sphere(0.5, 16), main, false), 0, 0.085, 0.015, [0.165, 0.07, 0.09]));
+      // a small gold crown with a red gem, tilted on her head
+      const crown = new THREE.Group();
+      crown.position.set(0.06, 0.29, 0.02);
+      crown.rotation.z = -0.22;
+      const gold = soft("#f2c14a", 0.45);
+      crown.add(blob(cyl(0.1, 0.09, 0.05, 20), gold));
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        crown.add(at(blob(cone(0.025, 0.08, 10), gold), Math.sin(a) * 0.088, 0.06, Math.cos(a) * 0.088));
+        crown.add(at(blob(sphere(0.014, 8), gold), Math.sin(a) * 0.088, 0.105, Math.cos(a) * 0.088));
+      }
+      crown.add(at(blob(sphere(0.022, 12), soft("#d8283a", 0.7)), 0, 0.01, 0.1));
+      head.add(crown);
+      // a big bushy tail, curling up behind her
+      const tail = new THREE.Group();
+      tail.position.set(0, 0.6, -0.56);
+      // one big soft plume: a narrow base swelling out, swept back and up
+      const plume = new THREE.Group();
+      plume.rotation.x = -0.75;
+      plume.scale.setScalar(1.2);
+      plume.add(at(blob(sphere(0.5, 18), main), 0, 0.08, 0, [0.16, 0.24, 0.16]));
+      plume.add(at(blob(sphere(0.5, 26), main), 0, 0.34, 0, [0.32, 0.52, 0.3]));
+      plume.add(at(blob(sphere(0.5, 18), dark), 0, 0.6, -0.02, [0.2, 0.22, 0.2]));
+      tail.add(plume);
+      g.add(tail);
+      for (const [x, z] of [
+        [-0.19, 0.18],
+        [0.19, 0.18],
+        [-0.2, -0.44],
+        [0.2, -0.44],
+      ]) {
+        const leg = new THREE.Group();
+        leg.position.set(x, 0.36, z);
+        leg.add(at(blob(caps(0.1, 0.22), main), 0, -0.16, 0));
+        leg.add(at(blob(sphere(0.5, 12), paw), 0, -0.31, 0.03, [0.22, 0.12, 0.27]));
+        legs.push(leg);
+        g.add(leg);
+      }
+      extras.push((t, pose) => {
+        tail.rotation.y = Math.sin(t / (pose === "windup" ? 70 : 260)) * (pose === "windup" ? 0.3 : 0.2);
+        tail.rotation.x = pose === "windup" ? -0.25 : 0;
+        head.rotation.z = Math.sin(t / 1500) * 0.04;
+        head.rotation.x = pose === "windup" ? 0.18 : 0;
+      });
+      face = new THREE.Vector3(0, 0.92, 0.66);
+      top = new THREE.Vector3(0, 1.3, 0.36);
+      back = new THREE.Vector3(0, 0.76, -0.25);
+      sides = 0.3;
       break;
     }
     default:
@@ -928,7 +986,7 @@ export function makeMonster(species: string): MonsterModel {
   });
 
   // the other parents' features
-  const feats = new Set<Feature>([...(bodyId === "mirefang" ? (["crown"] as Feature[]) : []), ...others.map((o) => FEATURE_OF[o])]);
+  const feats = new Set<Feature>([...others.map((o) => FEATURE_OF[o])]);
   if (bodyId === "horned_rabbit") feats.add("horn");
   if (bodyId === "thorn_wolf") feats.add("thorns");
   if (bodyId === "moss_golem") feats.add("moss");
