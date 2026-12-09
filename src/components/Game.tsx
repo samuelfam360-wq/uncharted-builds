@@ -8,11 +8,9 @@ import {
 } from "@/game/engine";
 import { loadState, logAction, resetSave, saveState } from "@/game/save";
 import { newState } from "@/game/engine";
+import { drawMonster, drawPlayer, drawTile } from "./sprites";
 
 const W = MAP_W * TILE, H = MAP_H * TILE;
-const COLORS: Record<string, string> = {
-  "#": "#3a3f4b", ".": "#2a2f3a", "+": "#4a4030", g: "#2f5a35", D: "#8a6a3a", T: "#4a6a9a", P: "#7a5a4a", S: "#7a4a8a", G: "#3a8a8a", H: "#8a8a3a", M: "#3a3f4b",
-};
 
 type Panel = null | { kind: Spot } | { kind: "msg"; text: string } | { kind: "masteries" } | { kind: "titles" } | { kind: "skills" };
 
@@ -434,27 +432,21 @@ function RankSection({ s, commit, say, openMsg, btn }: { s: GameState; commit: (
 function draw(ctx: CanvasRenderingContext2D, s: GameState) {
   const GRID = GRIDS[s.zone] ?? GRIDS[0];
   for (let r = 0; r < MAP_H; r++) for (let c = 0; c < MAP_W; c++) {
-    const tch = GRID[r][c];
-    ctx.fillStyle = tch === "M" && s.sealed && s.zone === 0 ? "#b06ae0" : COLORS[tch] ?? "#000";
-    ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
-    ctx.strokeStyle = "rgba(0,0,0,0.15)"; ctx.strokeRect(c * TILE, r * TILE, TILE, TILE);
-    const ch = GRID[r][c];
-    if ("DTPSGH".includes(ch) || (ch === "M" && s.sealed)) { ctx.fillStyle = "#fff"; ctx.font = "14px sans-serif"; ctx.fillText(ch, c * TILE + 11, r * TILE + 21); }
+    drawTile(ctx, GRID[r][c], c, r, TILE, s.sealed && s.zone === 0);
   }
   if (s.sealed && s.zone === 0) { // damaged guild hall, repaired as staff are hired
     ctx.fillStyle = `rgba(150,30,30,${0.28 * (1 - guildProgress(s))})`;
     ctx.fillRect(0, 0, 7 * TILE, MAP_H * TILE);
   }
   for (const m of s.monsters) {
-    ctx.fillStyle = m.kind === "special" ? "#e90" : m.kind === "exam" ? "#a4e" : "#c44"; ctx.fillRect(m.x - 10, m.y - 10, 20, 20);
-    ctx.fillStyle = "#400"; ctx.fillRect(m.x - 10, m.y - 16, 20, 3);
-    ctx.fillStyle = "#6c6"; ctx.fillRect(m.x - 10, m.y - 16, 20 * Math.max(0, m.hp) / (m.maxHp ?? MONSTER.hp), 3);
+    drawMonster(ctx, m.x, m.y, m.kind ?? "normal", performance.now() / 1000);
+    ctx.fillStyle = "#400"; ctx.fillRect(m.x - 10, m.y - 22, 20, 3);
+    ctx.fillStyle = "#6c6"; ctx.fillRect(m.x - 10, m.y - 22, 20 * Math.max(0, m.hp) / (m.maxHp ?? MONSTER.hp), 3);
   }
   const p = s.player;
   ctx.globalAlpha = p.invuln > 0 && Math.floor(p.invuln * 20) % 2 ? 0.4 : 1;
-  ctx.fillStyle = "#4ac"; ctx.fillRect(p.x - 9, p.y - 9, 18, 18);
+  drawPlayer(ctx, p.x, p.y, p.facing.x, p.facing.y);
   ctx.globalAlpha = 1;
-  ctx.fillStyle = "#fff"; ctx.fillRect(p.x + p.facing.x * 8 - 2, p.y + p.facing.y * 8 - 2, 4, 4);
   if (p.atkFlash > 0) {
     ctx.strokeStyle = "#ff6"; ctx.lineWidth = 3; ctx.beginPath();
     ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + p.facing.x * p.flashRange, p.y + p.facing.y * p.flashRange); ctx.stroke(); ctx.lineWidth = 1;
