@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
+import { winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
 import { migrate } from "./save";
 import { MASTERY_TITLE_LEVEL, masteryXpNeeded } from "./content";
 import { applyDeath, blocked, newState, nearbySpot, step, TILE, spawnMonsters } from "./engine";
@@ -222,10 +222,10 @@ describe("engine", () => {
     const s = newState(); s.rank = 4; // B
     s.rankProgress = { quests: 99, special: true, exam: true };
     const ev = rankUp(s);
-    expect(ev.map((e) => e.type)).toEqual(["rank_up", "master_sealed"]);
+    expect(ev.map((e) => e.type)).toEqual(["rank_up", "guild_funds", "master_sealed"]);
     expect(s.sealed).toBe(true);
     s.rankProgress = { quests: 99, special: true, exam: true };
-    expect(rankUp(s).map((e) => e.type)).toEqual(["rank_up"]); // S: no second seal
+    expect(rankUp(s).map((e) => e.type)).toEqual(["rank_up", "guild_funds"]); // S: no second seal
   });
   it("cannot rank past SSS", () => {
     const s = newState(); s.rank = 8; s.rankProgress = { quests: 99, special: true, exam: true };
@@ -257,19 +257,19 @@ describe("engine", () => {
     expect(s.monsters[0].kind).toBe("normal");
   });
 
-  it("hiring opens only after the master is sealed and costs coins", () => {
-    const s = newState(); s.player.coins = 100;
+  it("hiring opens only after the master is sealed and costs guild funds, not coins", () => {
+    const s = newState(); s.guildFunds = 100; s.player.coins = 0;
     expect(canHire(s, "front-desk")).toBe(false);
     expect(hireStaff(s, "front-desk")).toHaveLength(0);
     s.sealed = true;
     expect(hireStaff(s, "front-desk")).toEqual([{ type: "staff_hired", id: "front-desk" }]);
-    expect(s.player.coins).toBe(95);
+    expect(s.guildFunds).toBe(95); expect(s.player.coins).toBe(0);
     expect(hireStaff(s, "front-desk")).toHaveLength(0); // not twice
-    s.player.coins = 0; expect(canHire(s, "healer")).toBe(false);
+    s.guildFunds = 0; expect(canHire(s, "healer")).toBe(false);
     expect(guildProgress(s)).toBeCloseTo(1 / 6);
   });
   it("the healer heals for free once hired", () => {
-    const s = newState(); s.sealed = true; s.player.coins = 100; s.player.hp = 1;
+    const s = newState(); s.sealed = true; s.guildFunds = 100; s.player.hp = 1;
     expect(healAtGuild(s)).toBe(false);
     hireStaff(s, "healer");
     expect(healAtGuild(s)).toBe(true); expect(s.player.hp).toBe(s.player.maxHp);
@@ -306,5 +306,27 @@ describe("engine", () => {
   it("old saves get an empty tip list", () => {
     const old = { ...newState(), version: 2 } as Record<string, unknown>; delete old.tips;
     expect(migrate(old).tips).toEqual([]);
+  });
+
+  it("finishing quests and ranking up adds guild funds, not coins", () => {
+    const s = newState(); s.rankProgress = { quests: 2, special: true, exam: true };
+    const before = s.player.coins;
+    rankUp(s);
+    expect(s.guildFunds).toBeGreaterThan(0); expect(s.player.coins).toBe(before);
+  });
+  it("old saves get guild funds and won defaults", () => {
+    const old = JSON.parse(JSON.stringify(newState())); delete old.guildFunds; delete old.won;
+    const m = migrate(old);
+    expect(m.guildFunds).toBe(0); expect(m.won).toBe(false);
+  });
+  it("the master can be freed only when every requirement is met", () => {
+    const s = newState(); s.sealed = true;
+    expect(canFreeMaster(s)).toBe(false); expect(freeMaster(s)).toHaveLength(0);
+    s.rank = 8; s.staff = ["front-desk", "quest-board-manager", "accountant", "healer", "cook", "pet-keeper"];
+    s.titles.push("merge-sword-staff"); s.guildFunds = 120;
+    expect(winChecks(s).every((c) => c.ok)).toBe(true);
+    expect(freeMaster(s)).toEqual([{ type: "master_freed" }]);
+    expect(s.won).toBe(true); expect(s.guildFunds).toBe(20);
+    expect(freeMaster(s)).toHaveLength(0);
   });
 });
