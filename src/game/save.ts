@@ -43,6 +43,7 @@ export function migrate(raw: unknown): GameState {
   out.rankProgress = s.rankProgress ?? { quests: 0, special: false, exam: false };
   out.active = s.active ?? null;
   out.sealed = s.sealed ?? false;
+  out.staff = s.staff ?? [];
   out.monsters = (s.monsters ?? base.monsters).map((m) => ({ ...m, kind: m.kind ?? "normal", maxHp: m.maxHp ?? Math.max(m.hp, 1) }));
   out.player.cds = [0, 0, 0, 0];
   out.player.flashRange = 0;

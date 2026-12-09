@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, RANK_QUEST, SEAL_TEXT, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
+import { APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, RANK_QUEST, SEAL_TEXT, SEALED_DOOR_TEXT, STAFF, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
 import {
-  GRIDS, MAP_H, MAP_W, SPOT_LABEL, TILE, canEnterZone, cancelQuest, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
+  GRIDS, MAP_H, MAP_W, SPOT_LABEL, TILE, canEnterZone, canHire, cancelQuest, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
   type GameEvent, type GameState, type Spot,
 } from "@/game/engine";
 import { loadState, logAction, resetSave, saveState } from "@/game/save";
@@ -11,7 +11,7 @@ import { newState } from "@/game/engine";
 
 const W = MAP_W * TILE, H = MAP_H * TILE;
 const COLORS: Record<string, string> = {
-  "#": "#3a3f4b", ".": "#2a2f3a", "+": "#4a4030", g: "#2f5a35", D: "#8a6a3a", T: "#4a6a9a", P: "#7a5a4a", S: "#7a4a8a", G: "#3a8a8a",
+  "#": "#3a3f4b", ".": "#2a2f3a", "+": "#4a4030", g: "#2f5a35", D: "#8a6a3a", T: "#4a6a9a", P: "#7a5a4a", S: "#7a4a8a", G: "#3a8a8a", H: "#8a8a3a", M: "#3a3f4b",
 };
 
 type Panel = null | { kind: Spot } | { kind: "msg"; text: string } | { kind: "masteries" } | { kind: "titles" } | { kind: "skills" };
@@ -49,7 +49,7 @@ export default function Game() {
   const interact = useCallback(() => {
     const s = stateRef.current;
     if (!s || panelRef.current) return;
-    const spot = nearbySpot(s.player, s.zone);
+    const spot = nearbySpot(s.player, s.zone, s.sealed);
     if (spot) { logAction("interact", { spot }); setTestStep(0); setPanel({ kind: spot }); }
   }, [setPanel]);
 
@@ -82,6 +82,7 @@ export default function Game() {
         if (e.type === "rank_quest_done") say("Rank quest done.");
         if (e.type === "special_done") say("Special quest done.");
         if (e.type === "exam_passed") say("Exam passed.");
+        if (e.type === "staff_hired") say(`Hired: ${STAFF.find((x) => x.id === e.id)?.name}`);
         if (e.type === "zone_changed") say(`Entered ${ZONES[e.zone].name}`);
         if (e.type === "quest_done") say(`Quest done: ${TRIAL_QUEST.title}`);
         if (e.type === "player_died") say(e.lost === "coin" ? "You died. Lost 1 coin." : e.lost === "exp" ? "You died. Lost 5 EXP." : "You died. Nothing to lose.");
@@ -103,7 +104,7 @@ export default function Game() {
         const attack = k.has(" ") || touch.current.attack;
         handle(step(s, { dx, dy, attack }, dt));
         if (s.monsters.length === 0 && respawnAt && now > respawnAt) { respawnIfEmpty(s); respawnAt = 0; }
-        const sp = nearbySpot(s.player, s.zone);
+        const sp = nearbySpot(s.player, s.zone, s.sealed);
         if (sp !== promptRef.current) { promptRef.current = sp; setPrompt(sp); }
       }
       draw(ctx, s);
@@ -142,6 +143,7 @@ export default function Game() {
         </span>
       </div>
       {eq.map(({ weapon: w }) => <div key={w.id} className="rounded bg-panel px-2 py-1 text-xs text-muted">{MASTERIES.find((m) => m.id === w.mastery)?.name} mastery Lv {s.masteries[w.mastery].level}/{MASTERY_CAP} ({s.masteries[w.mastery].xp}/{masteryXpNeeded(s.masteries[w.mastery].level)})</div>)}
+      {s.sealed && <div className="rounded bg-panel px-2 py-1 text-xs text-muted">Guild rebuilt: {s.staff.length}/{STAFF.length} staff · Guild Master sealed</div>}
       <div className="rounded bg-panel px-2 py-1 text-xs text-muted">
         {ZONES[s.zone].name} · rank progress: {s.rankProgress.quests}/{rankReq(s.rank).quests} quests, special {s.rankProgress.special ? "done" : "no"}, exam {s.rankProgress.exam ? "passed" : "no"}
         {s.active ? ` · active: ${s.active.type}${s.active.type === "rank" ? ` ${s.active.kills}/${RANK_QUEST.kills}` : ""}` : ""}
@@ -259,7 +261,12 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }:
   if (kind === "msg") return <div className={box}>{panel.text}<br />{closeBtn}</div>;
 
   if (kind === "D") {
-    if (s.flags.registered) return <div className={box}><b>{SPOT_LABEL.D}</b><p className="mt-2">Registered as {s.name}.</p>{closeBtn}</div>;
+    if (s.flags.registered) return (
+      <div className={box}><b>{SPOT_LABEL.D}</b><p className="mt-2">Registered as {s.name}.</p>
+        {s.staff.includes(HEALER_ID) && <button className={btn} onClick={() => { healAtGuild(s); logAction("guild_heal"); commit(); say("Healed."); }}>Heal (healer) [PLACEHOLDER effect]</button>}
+        {closeBtn}
+      </div>
+    );
     if (s.backstoryId === null) {
       return (
         <div className={box}><b>{SPOT_LABEL.D}</b><p className="mt-2">Pick a backstory card.</p>
@@ -316,6 +323,24 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }:
             </button>
           );
         })}
+        {closeBtn}
+      </div>
+    );
+  }
+  if (kind === "M") return <div className={box}><b>{SPOT_LABEL.M}</b><p className="mt-2">{SEALED_DOOR_TEXT}</p>{closeBtn}</div>;
+  if (kind === "H") {
+    return (
+      <div className={box}><b>{SPOT_LABEL.H}</b>
+        {!s.sealed ? <p className="mt-2">[PLACEHOLDER] The guild is running fine. Nothing to rebuild yet.</p> : (
+          <>
+            <p className="mt-2">Rebuild the guild by hiring staff. Rebuilt: {s.staff.length}/{STAFF.length} [PLACEHOLDER: staff are paid from your coins; you have {s.player.coins}].</p>
+            {STAFF.map((st) => (
+              <button key={st.id} disabled={s.staff.includes(st.id) || !canHire(s, st.id)} className={`${btn} disabled:opacity-50`} onClick={() => { for (const e of hireStaff(s, st.id)) logAction(e.type, { ...e }); say(`Hired: ${st.name}`); commit(); }}>
+                {st.name} (cost {st.cost}){s.staff.includes(st.id) ? " [hired]" : ""}{st.id === HEALER_ID ? " - heals you at the desk [PLACEHOLDER effect]" : " - effect not decided yet"}
+              </button>
+            ))}
+          </>
+        )}
         {closeBtn}
       </div>
     );
@@ -377,11 +402,16 @@ function RankSection({ s, commit, say, openMsg, btn }: { s: GameState; commit: (
 function draw(ctx: CanvasRenderingContext2D, s: GameState) {
   const GRID = GRIDS[s.zone] ?? GRIDS[0];
   for (let r = 0; r < MAP_H; r++) for (let c = 0; c < MAP_W; c++) {
-    ctx.fillStyle = COLORS[GRID[r][c]] ?? "#000";
+    const tch = GRID[r][c];
+    ctx.fillStyle = tch === "M" && s.sealed && s.zone === 0 ? "#b06ae0" : COLORS[tch] ?? "#000";
     ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
     ctx.strokeStyle = "rgba(0,0,0,0.15)"; ctx.strokeRect(c * TILE, r * TILE, TILE, TILE);
     const ch = GRID[r][c];
-    if ("DTPSG".includes(ch)) { ctx.fillStyle = "#fff"; ctx.font = "14px sans-serif"; ctx.fillText(ch, c * TILE + 11, r * TILE + 21); }
+    if ("DTPSGH".includes(ch) || (ch === "M" && s.sealed)) { ctx.fillStyle = "#fff"; ctx.font = "14px sans-serif"; ctx.fillText(ch, c * TILE + 11, r * TILE + 21); }
+  }
+  if (s.sealed && s.zone === 0) { // damaged guild hall, repaired as staff are hired
+    ctx.fillStyle = `rgba(150,30,30,${0.28 * (1 - guildProgress(s))})`;
+    ctx.fillRect(0, 0, 7 * TILE, MAP_H * TILE);
   }
   for (const m of s.monsters) {
     ctx.fillStyle = m.kind === "special" ? "#e90" : m.kind === "exam" ? "#a4e" : "#c44"; ctx.fillRect(m.x - 10, m.y - 10, 20, 20);

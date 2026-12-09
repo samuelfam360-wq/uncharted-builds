@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
+import { canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
 import { migrate } from "./save";
 import { MASTERY_TITLE_LEVEL, masteryXpNeeded } from "./content";
 import { applyDeath, blocked, newState, nearbySpot, step, TILE, spawnMonsters } from "./engine";
@@ -255,5 +255,34 @@ describe("engine", () => {
     const s = migrate(old);
     expect(s.rank).toBe(0); expect(s.zone).toBe(0); expect(s.sealed).toBe(false);
     expect(s.monsters[0].kind).toBe("normal");
+  });
+
+  it("hiring opens only after the master is sealed and costs coins", () => {
+    const s = newState(); s.player.coins = 100;
+    expect(canHire(s, "front-desk")).toBe(false);
+    expect(hireStaff(s, "front-desk")).toHaveLength(0);
+    s.sealed = true;
+    expect(hireStaff(s, "front-desk")).toEqual([{ type: "staff_hired", id: "front-desk" }]);
+    expect(s.player.coins).toBe(95);
+    expect(hireStaff(s, "front-desk")).toHaveLength(0); // not twice
+    s.player.coins = 0; expect(canHire(s, "healer")).toBe(false);
+    expect(guildProgress(s)).toBeCloseTo(1 / 6);
+  });
+  it("the healer heals for free once hired", () => {
+    const s = newState(); s.sealed = true; s.player.coins = 100; s.player.hp = 1;
+    expect(healAtGuild(s)).toBe(false);
+    hireStaff(s, "healer");
+    expect(healAtGuild(s)).toBe(true); expect(s.player.hp).toBe(s.player.maxHp);
+  });
+  it("the sealed door is only a spot after the seal, and hiring board is a spot", () => {
+    const s = newState(); s.player.x = 5.5 * TILE; s.player.y = 2.5 * TILE;
+    expect(nearbySpot(s.player, 0, false)).not.toBe("M");
+    expect(nearbySpot(s.player, 0, true)).toBe("M");
+    s.player.x = 5.5 * TILE; s.player.y = 11.5 * TILE;
+    expect(nearbySpot(s.player, 0, false)).toBe("H");
+  });
+  it("old saves get an empty staff list", () => {
+    const old = { ...newState(), version: 2 } as Record<string, unknown>; delete old.staff;
+    expect(migrate(old).staff).toEqual([]);
   });
 });
