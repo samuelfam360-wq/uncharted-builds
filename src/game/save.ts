@@ -38,6 +38,12 @@ export function migrate(raw: unknown): GameState {
   for (const sk of SKILLS) if (out.masteries[sk.mastery].level >= SKILL_UNLOCK_MASTERY && !out.skills[sk.id]) out.skills[sk.id] = { level: 1, xp: 0 };
   out.combined = s.combined ?? [];
   out.skillCds = {};
+  out.zone = s.zone ?? 0;
+  out.rank = s.rank ?? 0;
+  out.rankProgress = s.rankProgress ?? { quests: 0, special: false, exam: false };
+  out.active = s.active ?? null;
+  out.sealed = s.sealed ?? false;
+  out.monsters = (s.monsters ?? base.monsters).map((m) => ({ ...m, kind: m.kind ?? "normal", maxHp: m.maxHp ?? Math.max(m.hp, 1) }));
   out.player.cds = [0, 0, 0, 0];
   out.player.flashRange = 0;
   delete (out.player as { atkCd?: unknown }).atkCd;

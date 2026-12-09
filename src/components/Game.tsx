@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MONSTER, PLACEHOLDER_NOTE, SKILLS, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
+import { APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, RANK_QUEST, SEAL_TEXT, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
 import {
-  GRID, MAP_H, MAP_W, SPOT_LABEL, TILE, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, respawnIfEmpty, skillBar, slotsUnlocked, step, titleName,
+  GRIDS, MAP_H, MAP_W, SPOT_LABEL, TILE, canEnterZone, cancelQuest, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
   type GameEvent, type GameState, type Spot,
 } from "@/game/engine";
 import { loadState, logAction, resetSave, saveState } from "@/game/save";
@@ -11,7 +11,7 @@ import { newState } from "@/game/engine";
 
 const W = MAP_W * TILE, H = MAP_H * TILE;
 const COLORS: Record<string, string> = {
-  "#": "#3a3f4b", ".": "#2a2f3a", "+": "#4a4030", g: "#2f5a35", D: "#8a6a3a", T: "#4a6a9a", P: "#7a5a4a", S: "#7a4a8a",
+  "#": "#3a3f4b", ".": "#2a2f3a", "+": "#4a4030", g: "#2f5a35", D: "#8a6a3a", T: "#4a6a9a", P: "#7a5a4a", S: "#7a4a8a", G: "#3a8a8a",
 };
 
 type Panel = null | { kind: Spot } | { kind: "msg"; text: string } | { kind: "masteries" } | { kind: "titles" } | { kind: "skills" };
@@ -49,7 +49,7 @@ export default function Game() {
   const interact = useCallback(() => {
     const s = stateRef.current;
     if (!s || panelRef.current) return;
-    const spot = nearbySpot(s.player);
+    const spot = nearbySpot(s.player, s.zone);
     if (spot) { logAction("interact", { spot }); setTestStep(0); setPanel({ kind: spot }); }
   }, [setPanel]);
 
@@ -79,6 +79,10 @@ export default function Game() {
         if (e.type === "title_earned") say(`New title: ${titleName(e.id)}`);
         if (e.type === "skill_unlocked") say(`Skill unlocked: ${SKILLS.find((x) => x.id === e.id)?.name}`);
         if (e.type === "skill_level_up") say(`Skill level ${e.level}`);
+        if (e.type === "rank_quest_done") say("Rank quest done.");
+        if (e.type === "special_done") say("Special quest done.");
+        if (e.type === "exam_passed") say("Exam passed.");
+        if (e.type === "zone_changed") say(`Entered ${ZONES[e.zone].name}`);
         if (e.type === "quest_done") say(`Quest done: ${TRIAL_QUEST.title}`);
         if (e.type === "player_died") say(e.lost === "coin" ? "You died. Lost 1 coin." : e.lost === "exp" ? "You died. Lost 5 EXP." : "You died. Nothing to lose.");
       }
@@ -99,7 +103,7 @@ export default function Game() {
         const attack = k.has(" ") || touch.current.attack;
         handle(step(s, { dx, dy, attack }, dt));
         if (s.monsters.length === 0 && respawnAt && now > respawnAt) { respawnIfEmpty(s); respawnAt = 0; }
-        const sp = nearbySpot(s.player);
+        const sp = nearbySpot(s.player, s.zone);
         if (sp !== promptRef.current) { promptRef.current = sp; setPrompt(sp); }
       }
       draw(ctx, s);
@@ -127,6 +131,7 @@ export default function Game() {
     <div className="mx-auto flex max-w-[680px] flex-col gap-2 p-2 text-text select-none">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-panel p-2 text-sm">
         <span>HP {s.player.hp}/{s.player.maxHp}</span>
+        <span>Rank {RANKS[s.rank]}</span>
         <span>Lv {s.player.level} ({s.player.exp}/{expNeeded(s.player.level)} EXP)</span>
         <span>Coins {s.player.coins}</span>
         <span>Weapons: {eq.length ? eq.map((x) => x.weapon.name).join(", ") : "none"}</span>
@@ -137,6 +142,10 @@ export default function Game() {
         </span>
       </div>
       {eq.map(({ weapon: w }) => <div key={w.id} className="rounded bg-panel px-2 py-1 text-xs text-muted">{MASTERIES.find((m) => m.id === w.mastery)?.name} mastery Lv {s.masteries[w.mastery].level}/{MASTERY_CAP} ({s.masteries[w.mastery].xp}/{masteryXpNeeded(s.masteries[w.mastery].level)})</div>)}
+      <div className="rounded bg-panel px-2 py-1 text-xs text-muted">
+        {ZONES[s.zone].name} · rank progress: {s.rankProgress.quests}/{rankReq(s.rank).quests} quests, special {s.rankProgress.special ? "done" : "no"}, exam {s.rankProgress.exam ? "passed" : "no"}
+        {s.active ? ` · active: ${s.active.type}${s.active.type === "rank" ? ` ${s.active.kills}/${RANK_QUEST.kills}` : ""}` : ""}
+      </div>
       {bar.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {bar.map((sk, i) => <button key={sk.id} className="rounded bg-panel-2 px-2 py-1 text-xs" onClick={() => castRef.current(i)}>{i + 1}: {sk.name} (Lv {s.skills[sk.id]?.level ?? 1})</button>)}
@@ -150,7 +159,7 @@ export default function Game() {
             E: {SPOT_LABEL[prompt]}
           </button>
         )}
-        {panel && <PanelView panel={panel} s={s} step={testStep} setStep={setTestStep} close={() => setPanel(null)} commit={commit} say={say} />}
+        {panel && <PanelView panel={panel} s={s} step={testStep} setStep={setTestStep} close={() => setPanel(null)} commit={commit} say={say} openMsg={(t) => setPanel({ kind: "msg", text: t })} />}
       </div>
       <div className="flex items-end justify-between sm:hidden">
         <div
@@ -179,8 +188,8 @@ export default function Game() {
   );
 }
 
-function PanelView({ panel, s, step: st, setStep, close, commit, say }: {
-  panel: NonNullable<Panel>; s: GameState; step: number; setStep: (n: number) => void; close: () => void; commit: () => void; say: (t: string) => void;
+function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }: {
+  panel: NonNullable<Panel>; s: GameState; step: number; setStep: (n: number) => void; close: () => void; commit: () => void; say: (t: string) => void; openMsg: (t: string) => void;
 }) {
   const box = "absolute inset-2 overflow-auto rounded bg-panel/95 p-3 text-sm";
   const btn = "mt-2 block w-full rounded bg-panel-2 p-2 text-left hover:bg-line";
@@ -311,6 +320,21 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say }: {
       </div>
     );
   }
+  if (kind === "G") {
+    return (
+      <div className={box}><b>{SPOT_LABEL.G}</b><p className="mt-2">Rank gates zones. Your rank: {RANKS[s.rank]}.</p>
+        {ZONES.map((z) => {
+          const ok = canEnterZone(s, z.id);
+          return (
+            <button key={z.id} disabled={!ok || z.id === s.zone} className={`${btn} disabled:opacity-50`} onClick={() => { for (const e of travel(s, z.id)) logAction(e.type, { ...e }); say(`Entered ${z.name}`); commit(); close(); }}>
+              {z.name} (needs rank {z.minRank} [PLACEHOLDER]){z.id === s.zone ? " [you are here]" : !ok ? " [locked]" : ""}
+            </button>
+          );
+        })}
+        {closeBtn}
+      </div>
+    );
+  }
   // quest board
   return (
     <div className={box}><b>{SPOT_LABEL.S}</b><p className="mt-2"><b>{TRIAL_QUEST.title}</b></p><p>{TRIAL_QUEST.text}</p>
@@ -318,23 +342,51 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say }: {
       {s.flags.questDone ? <p className="mt-2">Done.</p>
         : s.flags.questTaken ? <p className="mt-2">Taken. Go to the field (east, through the door).</p>
         : <button className={btn} onClick={() => { s.flags.questTaken = true; logAction("quest_taken"); commit(); close(); }}>Take quest</button>}
+      <RankSection s={s} commit={commit} say={say} openMsg={openMsg} btn={btn} />
       {closeBtn}
     </div>
   );
 }
 
+function RankSection({ s, commit, say, openMsg, btn }: { s: GameState; commit: () => void; say: (t: string) => void; openMsg: (t: string) => void; btn: string }) {
+  const last = s.rank >= RANKS.length - 1;
+  const req = rankReq(s.rank);
+  const take = (type: "rank" | "special" | "exam") => { if (startQuest(s, type)) { logAction("rank_task_taken", { type }); commit(); say("Task taken. Go to the field."); } };
+  return (
+    <div className="mt-4 border-t border-line pt-2">
+      <b>Rank {RANKS[s.rank]}</b>{last ? " (top rank)" : ` → ${RANKS[s.rank + 1]} [PLACEHOLDER ladder]`}
+      {!last && <p className="mt-1">Needs {req.quests} rank quests ({s.rankProgress.quests} done), the special quest ({s.rankProgress.special ? "done" : "not done"}) and the exam ({s.rankProgress.exam ? "passed" : "not passed"}).</p>}
+      {s.active && <p className="mt-1">Active: {s.active.type === "rank" ? RANK_QUEST.title : s.active.type === "special" ? SPECIAL_QUEST.title : EXAM.title}. <button className="underline" onClick={() => { cancelQuest(s); commit(); }}>Cancel</button></p>}
+      {!last && !s.active && (
+        <>
+          <button className={btn} onClick={() => take("rank")}>{RANK_QUEST.title}: {RANK_QUEST.text}</button>
+          {!s.rankProgress.special && <button className={btn} onClick={() => take("special")}>{SPECIAL_QUEST.title}: {SPECIAL_QUEST.text}</button>}
+          {!s.rankProgress.exam && <button className={btn} onClick={() => take("exam")}>{EXAM.title}: {EXAM.text}</button>}
+        </>
+      )}
+      {rankUpReady(s) && (
+        <button className={`${btn} bg-gold text-ink`} onClick={() => {
+          for (const e of rankUp(s)) { logAction(e.type, { ...e }); if (e.type === "rank_up") say(`Rank up! Rank ${e.rank}`); if (e.type === "master_sealed") openMsg(SEAL_TEXT); }
+          commit();
+        }}>Rank up</button>
+      )}
+    </div>
+  );
+}
+
 function draw(ctx: CanvasRenderingContext2D, s: GameState) {
+  const GRID = GRIDS[s.zone] ?? GRIDS[0];
   for (let r = 0; r < MAP_H; r++) for (let c = 0; c < MAP_W; c++) {
     ctx.fillStyle = COLORS[GRID[r][c]] ?? "#000";
     ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
     ctx.strokeStyle = "rgba(0,0,0,0.15)"; ctx.strokeRect(c * TILE, r * TILE, TILE, TILE);
     const ch = GRID[r][c];
-    if ("DTPS".includes(ch)) { ctx.fillStyle = "#fff"; ctx.font = "14px sans-serif"; ctx.fillText(ch, c * TILE + 11, r * TILE + 21); }
+    if ("DTPSG".includes(ch)) { ctx.fillStyle = "#fff"; ctx.font = "14px sans-serif"; ctx.fillText(ch, c * TILE + 11, r * TILE + 21); }
   }
   for (const m of s.monsters) {
-    ctx.fillStyle = "#c44"; ctx.fillRect(m.x - 10, m.y - 10, 20, 20);
+    ctx.fillStyle = m.kind === "special" ? "#e90" : m.kind === "exam" ? "#a4e" : "#c44"; ctx.fillRect(m.x - 10, m.y - 10, 20, 20);
     ctx.fillStyle = "#400"; ctx.fillRect(m.x - 10, m.y - 16, 20, 3);
-    ctx.fillStyle = "#6c6"; ctx.fillRect(m.x - 10, m.y - 16, 20 * Math.max(0, m.hp) / MONSTER.hp, 3);
+    ctx.fillStyle = "#6c6"; ctx.fillRect(m.x - 10, m.y - 16, 20 * Math.max(0, m.hp) / (m.maxHp ?? MONSTER.hp), 3);
   }
   const p = s.player;
   ctx.globalAlpha = p.invuln > 0 && Math.floor(p.invuln * 20) % 2 ? 0.4 : 1;
