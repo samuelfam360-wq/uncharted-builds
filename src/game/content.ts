@@ -1,16 +1,17 @@
-// ALL TEXT AND NAMES IN THIS FILE ARE PLACEHOLDERS. Samuel picks the real ones.
+// DRAFT text and names (Claude's suggestions, Samuel said "just do it"). Samuel changes whatever he wants after playing.
+// Items marked PLACEHOLDER are still number/effect guesses.
 
 export const PLACEHOLDER_NOTE = "Placeholder text: Samuel will replace this.";
 
 export const FORM_QUESTION = {
-  text: "[PLACEHOLDER form question] Why do you want to be an adventurer?",
-  options: ["[PLACEHOLDER answer A]", "[PLACEHOLDER answer B]", "[PLACEHOLDER answer C]"],
+  text: "What is your greatest strength?",
+  options: ["Enthusiasm", "Hiding", "Eating", "Falling over on purpose"],
 };
 
 export const APTITUDE_TEST = [
-  { text: "[PLACEHOLDER test question 1]", options: ["[PLACEHOLDER A]", "[PLACEHOLDER B]"] },
-  { text: "[PLACEHOLDER test question 2]", options: ["[PLACEHOLDER A]", "[PLACEHOLDER B]"] },
-  { text: "[PLACEHOLDER test question 3]", options: ["[PLACEHOLDER A]", "[PLACEHOLDER B]"] },
+  { text: "A goblin steals your lunch. You...", options: ["Chase it", "Order another lunch"] },
+  { text: "You find a glowing sword in a cave. You...", options: ["Take it", "Ask who left it there"] },
+  { text: "The Guild Master sneezes. You...", options: ["Say bless you", "Pretend you saw nothing"] },
 ];
 
 export type MasteryId = "sword" | "staff" | "dagger" | "arrow" | "holy" | "strength" | "shield" | "hammer" | "gun" | "tamer";
@@ -36,29 +37,29 @@ export const masteryXpNeeded = (level: number) => 2 * level; // placeholder: hit
 export const TITLE_BONUS_HP = 1; // placeholder bonus for the equipped title
 
 export type Title = { id: string; name: string; mastery: MasteryId };
-export const BASIC_TITLES: Title[] = MASTERIES.map((m) => ({ id: `basic-${m.id}`, name: `[PLACEHOLDER basic title: ${m.name}]`, mastery: m.id }));
+export const BASIC_TITLES: Title[] = MASTERIES.map((m) => ({ id: `basic-${m.id}`, name: `${m.name} Rookie`, mastery: m.id }));
 
 export type Weapon = { id: string; name: string; mastery: MasteryId; damage: number; range: number; cooldown: number };
 
 // Junk weapon pile: one junk weapon per mastery, placeholder stats. All attack as a short line for now (ranged and magic come later).
 export const JUNK_WEAPONS: Weapon[] = MASTERIES.map((m, i) => ({
   id: `junk-${m.id}`,
-  name: `[PLACEHOLDER junk ${m.name}]`,
+  name: `Junk ${m.name}`,
   mastery: m.id,
   damage: 1 + (i % 3),
   range: 30 + (i % 4) * 6,
   cooldown: 0.35 + (i % 3) * 0.15,
 }));
 
-export const MASTER_REMARK = "[PLACEHOLDER] The Guild Master looks you over and says something about your future.";
+export const MASTER_REMARK = "The Guild Master looks you over and says: \"Hm. You will either be a legend or a very funny story.\"";
 
-export const TRIAL_QUEST = { title: "[PLACEHOLDER trial quest]", text: "[PLACEHOLDER] Defeat the placeholder monster in the field.", reward: { coins: 5, exp: 10 } };
+export const TRIAL_QUEST = { title: "Trial: The Hungry Slime", text: "Defeat the slime in the field.", reward: { coins: 5, exp: 10 } };
 
-export const MONSTER = { name: "[PLACEHOLDER monster]", hp: 6, damage: 1, speed: 40, exp: 4, coins: 1 };
+export const MONSTER = { name: "Pigeon Slime", hp: 6, damage: 1, speed: 40, exp: 4, coins: 1 };
 
 export const BACKSTORY_CARDS = [
-  { id: "b1", name: "[PLACEHOLDER backstory 1]", coins: 5 },
-  { id: "b2", name: "[PLACEHOLDER backstory 2]", coins: 8 },
+  { id: "b1", name: "Farm kid (more coins, no perk)", coins: 5 },
+  { id: "b2", name: "Failed noble (fewer coins, proud)", coins: 8 },
 ];
 
 // ---- Slice 3 (weapon slots, skills, merges) ----
@@ -75,7 +76,8 @@ export const SKILL_COOLDOWN = 3; // placeholder seconds
 export const SKILL_BONUS_PER_LEVEL = 0.1; // placeholder: +10% damage per skill level
 
 export type Skill = { id: string; name: string; mastery: MasteryId };
-export const SKILLS: Skill[] = MASTERIES.map((m) => ({ id: `skill-${m.id}`, name: `[PLACEHOLDER skill: ${m.name}]`, mastery: m.id }));
+const SKILL_NAMES: Record<MasteryId, string> = { sword: "Wild Slash", staff: "Spark", dagger: "Back Poke", arrow: "Lucky Shot", holy: "Minor Blessing", strength: "Heavy Punch", shield: "Stubborn Stance", hammer: "Big Whack", gun: "Pew", tamer: "Treat Throw" };
+export const SKILLS: Skill[] = MASTERIES.map((m) => ({ id: `skill-${m.id}`, name: SKILL_NAMES[m.id], mastery: m.id }));
 
 // Decided: merge needs character level 30 and mastery level 50 in both masteries.
 export const MERGE_CHAR_LEVEL = 30;
@@ -95,40 +97,65 @@ export const MERGES: { id: string; a: MasteryId; b: MasteryId; note: string }[] 
   { id: "holy-shield", a: "holy", b: "shield", note: "support / tank / heal" },
   { id: "hammer-staff", a: "hammer", b: "staff", note: "crafts temporary magical weapons" },
 ];
-export const mergeTitleName = (m: { note: string }) => `[PLACEHOLDER merge title: ${m.note}]`;
+export const mergeTitleName = (m: { note: string }) => `${m.note}`;
 
 // ---- Slice 4 (ranks and zones) ----
 
 // Rank ladder. Samuel gave only F (start), A (the attack happens) and SSS (top). The ranks between are PLACEHOLDERS.
 export const RANKS = ["F", "E", "D", "C", "B", "A", "S", "SS", "SSS"];
+export const RANK_NAMES = ["Fresh Meat", "Errand Runner", "Local Nuisance", "Reliable-ish", "Respected", "Guild Pillar", "Legend", "Myth", "Living Disaster"]; // draft
 export const SEAL_RANK = "A"; // decided: the master is sealed when the main character reaches Rank A
-export const SEAL_TEXT = "[PLACEHOLDER] The guild is attacked. The Guild Master seals himself inside the guild building with a forbidden skill.";
+export const SEAL_TEXT = "The guild is attacked! The Guild Master seals himself inside the guild building with a forbidden skill. The hall is a mess.";
 
 // Decided: a rank-up needs quest count + special quests + an exam. All numbers and quest/exam content are PLACEHOLDERS.
 export const rankReq = (rankIndex: number) => ({ quests: 2 + rankIndex, special: 1, exam: true });
-export const RANK_QUEST = { title: "[PLACEHOLDER rank quest]", text: "[PLACEHOLDER] Defeat 3 monsters.", kills: 3 };
-export const SPECIAL_QUEST = { title: "[PLACEHOLDER special quest]", text: "[PLACEHOLDER] Defeat the special monster in the field." };
-export const EXAM = { title: "[PLACEHOLDER rank exam]", text: "[PLACEHOLDER] Defeat the exam monster in the field." };
+export const RANK_QUEST = { title: "Pest Control", text: "Defeat 3 monsters.", kills: 3 };
+export const SPECIAL_QUEST = { title: "The Suspicious Big One", text: "Defeat the special monster in the field." };
+export const EXAM = { title: "Rank Exam", text: "Defeat the exam monster in the field." };
 export const SPECIAL_HP_MULT = 3; // placeholder
 export const EXAM_HP_MULT = 5; // placeholder
 export const EXAM_DAMAGE = 2; // placeholder
 
 // Decided: rank gates zones. Zone names, count and which rank opens each are PLACEHOLDERS.
 export const ZONES: { id: number; name: string; minRank: string; hpMult: number; monsters: number }[] = [
-  { id: 0, name: "[PLACEHOLDER zone 1]", minRank: "F", hpMult: 1, monsters: 1 },
-  { id: 1, name: "[PLACEHOLDER zone 2]", minRank: "D", hpMult: 2, monsters: 2 },
-  { id: 2, name: "[PLACEHOLDER zone 3]", minRank: "B", hpMult: 4, monsters: 3 },
+  { id: 0, name: "Pigeon Meadow", minRank: "F", hpMult: 1, monsters: 1 },
+  { id: 1, name: "Damp Cave", minRank: "D", hpMult: 2, monsters: 2 },
+  { id: 2, name: "Cursed Orchard", minRank: "B", hpMult: 4, monsters: 3 },
 ];
 
 // ---- Slice 5 (guild rebuild) ----
 
 // Decided: after the attack you rebuild the guild by hiring staff. Samuel named these roles and said "etc".
 // The role list is his (partial); the name text, costs and effects are PLACEHOLDERS.
-export const STAFF: { id: string; role: string; name: string; cost: number }[] = ["Front desk", "Quest board manager", "Accountant", "Healer", "Cook", "Pet keeper"].map((role, i) => ({
+export const STAFF: { id: string; role: string; name: string; cost: number }[] = [["Front desk", "Mina"], ["Quest board manager", "Old Bort"], ["Accountant", "Penny"], ["Healer", "Sister Lumi"], ["Cook", "Chef Gorm"], ["Pet keeper", "Tuffy"]].map(([role, who], i) => ({
   id: role.toLowerCase().replace(/ /g, "-"),
   role,
-  name: `[PLACEHOLDER staff: ${role}]`,
+  name: `${who} (${role})`,
   cost: 5 * (i + 1),
 }));
 export const HEALER_ID = "healer"; // placeholder effect: free full heal at the registration desk
-export const SEALED_DOOR_TEXT = "[PLACEHOLDER] The sealed door of the Guild Master. Something glows inside.";
+export const SEALED_DOOR_TEXT = "The sealed door of the Guild Master. Something glows inside.";
+
+// ---- Slice 6 (sealed master hologram) ----
+// Decided: the sealed master gives hologram tips when a quest triggers. Tips are always vague with "?".
+// The merge preview shows only 2 examples per mastery, then "and more, you'll know when you reach it". Hidden titles show as ???.
+// All tip wording is a PLACEHOLDER.
+export const TIPS: Record<string, string> = {
+  trial: "A first step is just a first step... or is it?",
+  rank: "Some monsters remember who beat them.",
+  special: "Some opponents stand out for a reason?",
+  exam: "The master is watching. Do something interesting.",
+};
+export const PREVIEW_MAX_EXAMPLES = 2;
+export const PREVIEW_MORE = "and more, you'll know when you reach it";
+export const HOLOGRAM_INTRO = "A hologram of the Guild Master flickers on at the sealed door.";
+
+// ---- Slice 7 (guild funds, win condition) ----
+// Decided: guild funds are SEPARATE from player coins. Amounts are PLACEHOLDERS.
+// Funds grow when quests are finished (the guild takes a cut). Staff are paid from funds.
+export const FUNDS_PER_QUEST = { trial: 5, rank: 5, special: 10, exam: 15, rankUp: 20 };
+// Win condition. Samuel said: 3 SSS members including the main character, plus other requirements. Allies are not built yet.
+// The other requirements below are Claude's DRAFT (Samuel to change): all staff hired, one merge done, the ritual costs guild funds.
+export const WIN_RANK = "SSS";
+export const WIN_FUNDS = 100; // placeholder
+export const WIN_TEXT = "You break the seal. The Guild Master steps out, looks at the rebuilt guild, and says: \"...Who ate my snacks?\" The guild is whole again. (More of the story is coming soon.)";

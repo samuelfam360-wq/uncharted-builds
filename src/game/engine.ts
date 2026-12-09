@@ -1,4 +1,4 @@
-import { HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, RANK_QUEST, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SKILL_UNLOCK_MASTERY, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
+import { FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, RANK_QUEST, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SKILL_UNLOCK_MASTERY, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
 
 export const TILE = 32;
 export const MAP_W = 20;
@@ -105,6 +105,9 @@ export type GameState = {
   active: ActiveQuest | null;
   sealed: boolean;
   staff: string[];
+  guildFunds: number;
+  won: boolean;
+  tips: string[];
   zone: number;
   player: Player;
   monsters: Monster[];
@@ -126,7 +129,10 @@ export type GameEvent =
   | { type: "rank_up"; rank: string }
   | { type: "master_sealed" }
   | { type: "zone_changed"; zone: number }
-  | { type: "staff_hired"; id: string };
+  | { type: "staff_hired"; id: string }
+  | { type: "tip_added"; id: string }
+  | { type: "guild_funds"; amount: number }
+  | { type: "master_freed" };
 
 export const START = { x: 3.5 * TILE, y: 11 * TILE };
 
@@ -150,6 +156,9 @@ export function newState(name = "Adventurer"): GameState {
     active: null,
     sealed: false,
     staff: [],
+    guildFunds: 0,
+    won: false,
+    tips: [],
     zone: 0,
     player: { x: START.x, y: START.y, hp: 10, maxHp: 10, coins: 0, exp: 0, level: 1, facing: { x: 0, y: 1 }, cds: [0, 0, 0, 0], atkFlash: 0, flashRange: 0, invuln: 0 },
     monsters: spawnMonsters(0, null),
@@ -415,7 +424,7 @@ export function step(s: GameState, input: Input, dt: number): GameEvent[] {
       if (s.flags.questTaken && !s.flags.questDone) {
         s.flags.questDone = true;
         gain(s, TRIAL_QUEST.reward.exp, TRIAL_QUEST.reward.coins, ev);
-        ev.push({ type: "quest_done" });
+        ev.push({ type: "quest_done" }); addFunds(s, FUNDS_PER_QUEST.trial, ev);
       }
     }
   }
@@ -430,11 +439,11 @@ function progressQuest(s: GameState, kind: MonsterKind, ev: GameEvent[]) {
   if (!a) return;
   if (a.type === "rank") {
     a.kills += 1;
-    if (a.kills >= RANK_QUEST.kills) { s.rankProgress.quests += 1; s.active = null; ev.push({ type: "rank_quest_done" }); }
+    if (a.kills >= RANK_QUEST.kills) { s.rankProgress.quests += 1; s.active = null; ev.push({ type: "rank_quest_done" }); addFunds(s, FUNDS_PER_QUEST.rank, ev); }
   } else if (a.type === "special" && kind === "special") {
-    s.rankProgress.special = true; s.active = null; ev.push({ type: "special_done" });
+    s.rankProgress.special = true; s.active = null; ev.push({ type: "special_done" }); addFunds(s, FUNDS_PER_QUEST.special, ev);
   } else if (a.type === "exam" && kind === "exam") {
-    s.rankProgress.exam = true; s.active = null; ev.push({ type: "exam_passed" });
+    s.rankProgress.exam = true; s.active = null; ev.push({ type: "exam_passed" }); addFunds(s, FUNDS_PER_QUEST.exam, ev);
   }
 }
 
@@ -447,6 +456,7 @@ export function startQuest(s: GameState, type: "rank" | "special" | "exam"): boo
   if (type === "special" && s.rankProgress.special) return false;
   if (type === "exam" && s.rankProgress.exam) return false;
   s.active = type === "rank" ? { type: "rank", kills: 0 } : { type };
+  addTip(s, type);
   if (type !== "rank") s.monsters = s.zone === 0 ? spawnMonsters(0, s.active) : s.monsters;
   return true;
 }
@@ -462,28 +472,67 @@ export function rankUp(s: GameState): GameEvent[] {
   s.rank += 1;
   s.rankProgress = { quests: 0, special: false, exam: false };
   const ev: GameEvent[] = [{ type: "rank_up", rank: RANKS[s.rank] }];
+  addFunds(s, FUNDS_PER_QUEST.rankUp, ev);
   if (RANKS[s.rank] === SEAL_RANK && !s.sealed) { s.sealed = true; ev.push({ type: "master_sealed" }); }
   return ev;
 }
 
 // ---- guild rebuild ----
-// Hiring opens after the attack (the master is sealed). Placeholder: staff are paid from the player's coins (guild funds vs player coins is still an open question).
+// Guild funds are separate from player coins (decided). The guild takes a cut of finished quests.
+function addFunds(s: GameState, amount: number, ev: GameEvent[]) {
+  s.guildFunds += amount;
+  ev.push({ type: "guild_funds", amount });
+}
+// Hiring opens after the attack (the master is sealed). Staff are paid from guild funds.
 export function canHire(s: GameState, id: string): boolean {
   const st = STAFF.find((x) => x.id === id);
-  return !!st && s.sealed && !s.staff.includes(id) && s.player.coins >= st.cost;
+  return !!st && s.sealed && !s.staff.includes(id) && s.guildFunds >= st.cost;
 }
 export function hireStaff(s: GameState, id: string): GameEvent[] {
   if (!canHire(s, id)) return [];
-  s.player.coins -= STAFF.find((x) => x.id === id)!.cost;
+  s.guildFunds -= STAFF.find((x) => x.id === id)!.cost;
   s.staff.push(id);
   return [{ type: "staff_hired", id }];
 }
 export const guildProgress = (s: GameState) => s.staff.length / STAFF.length;
+// Win condition (DRAFT): main character at the top rank, all staff hired, at least one merge done, and enough guild funds for the ritual.
+// Samuel's "3 SSS members" needs the 2 allies, which are not built yet.
+export function winChecks(s: GameState): { label: string; ok: boolean }[] {
+  return [
+    { label: `Main character at Rank ${WIN_RANK}`, ok: RANKS[s.rank] === WIN_RANK },
+    { label: "All staff hired", ok: s.staff.length === STAFF.length },
+    { label: "At least one class merge done", ok: s.titles.some((t) => t.startsWith("merge-")) },
+    { label: `Guild funds ${WIN_FUNDS} for the ritual (you have ${s.guildFunds})`, ok: s.guildFunds >= WIN_FUNDS },
+  ];
+}
+export const canFreeMaster = (s: GameState) => s.sealed && !s.won && winChecks(s).every((c) => c.ok);
+export function freeMaster(s: GameState): GameEvent[] {
+  if (!canFreeMaster(s)) return [];
+  s.guildFunds -= WIN_FUNDS;
+  s.won = true;
+  return [{ type: "master_freed" }];
+}
 // Placeholder healer effect: free full heal.
 export function healAtGuild(s: GameState): boolean {
   if (!s.staff.includes(HEALER_ID)) return false;
   s.player.hp = s.player.maxHp;
   return true;
+}
+
+// ---- sealed master hologram ----
+// Tips only exist once the master is sealed (he speaks through the hologram). Each tip is given once.
+export function addTip(s: GameState, id: string): GameEvent[] {
+  if (!s.sealed || !TIPS[id] || s.tips.includes(id)) return [];
+  s.tips.push(id);
+  return [{ type: "tip_added", id }];
+}
+
+// Merge preview for one mastery: at most 2 examples, then always "and more".
+export function mergePreview(mastery: MasteryId): { examples: { other: MasteryId; note: string }[] } {
+  const examples = MERGES.filter((m) => m.a === mastery || m.b === mastery)
+    .slice(0, PREVIEW_MAX_EXAMPLES)
+    .map((m) => ({ other: m.a === mastery ? m.b : m.a, note: m.note }));
+  return { examples };
 }
 
 // ---- zones ----

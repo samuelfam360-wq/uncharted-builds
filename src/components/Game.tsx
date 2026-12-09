@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, RANK_QUEST, SEAL_TEXT, SEALED_DOOR_TEXT, STAFF, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
+import { APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, RANK_QUEST, SEAL_TEXT, SEALED_DOOR_TEXT, HOLOGRAM_INTRO, PREVIEW_MORE, TIPS, WIN_TEXT, RANK_NAMES, STAFF, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
 import {
-  GRIDS, MAP_H, MAP_W, SPOT_LABEL, TILE, canEnterZone, canHire, cancelQuest, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
+  GRIDS, MAP_H, MAP_W, SPOT_LABEL, TILE, addTip, canEnterZone, canFreeMaster, freeMaster, winChecks, canHire, cancelQuest, mergePreview, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
   type GameEvent, type GameState, type Spot,
 } from "@/game/engine";
 import { loadState, logAction, resetSave, saveState } from "@/game/save";
@@ -83,6 +83,8 @@ export default function Game() {
         if (e.type === "special_done") say("Special quest done.");
         if (e.type === "exam_passed") say("Exam passed.");
         if (e.type === "staff_hired") say(`Hired: ${STAFF.find((x) => x.id === e.id)?.name}`);
+        if (e.type === "guild_funds") say(`Guild funds +${e.amount}`);
+        if (e.type === "tip_added") say("The hologram flickers: a new tip.");
         if (e.type === "zone_changed") say(`Entered ${ZONES[e.zone].name}`);
         if (e.type === "quest_done") say(`Quest done: ${TRIAL_QUEST.title}`);
         if (e.type === "player_died") say(e.lost === "coin" ? "You died. Lost 1 coin." : e.lost === "exp" ? "You died. Lost 5 EXP." : "You died. Nothing to lose.");
@@ -132,9 +134,10 @@ export default function Game() {
     <div className="mx-auto flex max-w-[680px] flex-col gap-2 p-2 text-text select-none">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-panel p-2 text-sm">
         <span>HP {s.player.hp}/{s.player.maxHp}</span>
-        <span>Rank {RANKS[s.rank]}</span>
+        <span>Rank {RANKS[s.rank]} ({RANK_NAMES[s.rank]})</span>
         <span>Lv {s.player.level} ({s.player.exp}/{expNeeded(s.player.level)} EXP)</span>
         <span>Coins {s.player.coins}</span>
+        <span>Guild funds {s.guildFunds}</span>
         <span>Weapons: {eq.length ? eq.map((x) => x.weapon.name).join(", ") : "none"}</span>
         <span className="flex gap-2">
           <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { logAction("open_masteries"); setPanel({ kind: "masteries" }); }}>Masteries</button>
@@ -143,7 +146,7 @@ export default function Game() {
         </span>
       </div>
       {eq.map(({ weapon: w }) => <div key={w.id} className="rounded bg-panel px-2 py-1 text-xs text-muted">{MASTERIES.find((m) => m.id === w.mastery)?.name} mastery Lv {s.masteries[w.mastery].level}/{MASTERY_CAP} ({s.masteries[w.mastery].xp}/{masteryXpNeeded(s.masteries[w.mastery].level)})</div>)}
-      {s.sealed && <div className="rounded bg-panel px-2 py-1 text-xs text-muted">Guild rebuilt: {s.staff.length}/{STAFF.length} staff · Guild Master sealed</div>}
+      {s.sealed && <div className="rounded bg-panel px-2 py-1 text-xs text-muted">Guild rebuilt: {s.staff.length}/{STAFF.length} staff · {s.won ? "Guild Master freed!" : "Guild Master sealed"}</div>}
       <div className="rounded bg-panel px-2 py-1 text-xs text-muted">
         {ZONES[s.zone].name} · rank progress: {s.rankProgress.quests}/{rankReq(s.rank).quests} quests, special {s.rankProgress.special ? "done" : "no"}, exam {s.rankProgress.exam ? "passed" : "no"}
         {s.active ? ` · active: ${s.active.type}${s.active.type === "rank" ? ` ${s.active.kills}/${RANK_QUEST.kills}` : ""}` : ""}
@@ -263,7 +266,7 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }:
   if (kind === "D") {
     if (s.flags.registered) return (
       <div className={box}><b>{SPOT_LABEL.D}</b><p className="mt-2">Registered as {s.name}.</p>
-        {s.staff.includes(HEALER_ID) && <button className={btn} onClick={() => { healAtGuild(s); logAction("guild_heal"); commit(); say("Healed."); }}>Heal (healer) [PLACEHOLDER effect]</button>}
+        {s.staff.includes(HEALER_ID) && <button className={btn} onClick={() => { healAtGuild(s); logAction("guild_heal"); commit(); say("Healed."); }}>Heal (healer)</button>}
         {closeBtn}
       </div>
     );
@@ -327,13 +330,42 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }:
       </div>
     );
   }
-  if (kind === "M") return <div className={box}><b>{SPOT_LABEL.M}</b><p className="mt-2">{SEALED_DOOR_TEXT}</p>{closeBtn}</div>;
+  if (kind === "M") {
+    const nm = (id: string) => MASTERIES.find((x) => x.id === id)?.name;
+    return (
+      <div className={box}><b>{SPOT_LABEL.M}</b><p className="mt-2">{SEALED_DOOR_TEXT} {HOLOGRAM_INTRO}</p>
+        <p className="mt-3"><b>Tips</b></p>
+        {s.tips.length === 0 ? <p className="text-muted">No tips yet. Take a quest and come back.</p> : s.tips.map((id) => <div key={id} className="mt-1 rounded bg-panel-2 px-2 py-1">{TIPS[id]}</div>)}
+        <p className="mt-3"><b>Merge preview</b> <span className="text-muted">(2 examples per mastery)</span></p>
+        {MASTERIES.map((m) => {
+          const pv = mergePreview(m.id);
+          return (
+            <div key={m.id} className="mt-1 rounded bg-panel-2 px-2 py-1">
+              <b>{m.name}</b>
+              {pv.examples.length === 0 ? <div>???</div> : pv.examples.map((e) => <div key={e.other}>+ {nm(e.other)}: {e.note}</div>)}
+              <div className="text-muted">{PREVIEW_MORE}</div>
+            </div>
+          );
+        })}
+        <p className="mt-3"><b>Hidden titles</b></p>
+        <div className="mt-1 rounded bg-panel-2 px-2 py-1">???</div>
+        <p className="mt-3"><b>Free the Guild Master</b> <span className="text-muted">(draft requirements; the 2 allies are not built yet)</span></p>
+        {s.won ? <p className="mt-1">{WIN_TEXT}</p> : (
+          <>
+            {winChecks(s).map((c) => <div key={c.label} className="mt-1 rounded bg-panel-2 px-2 py-1">{c.ok ? "[x]" : "[ ]"} {c.label}</div>)}
+            <button disabled={!canFreeMaster(s)} className={`${btn} disabled:opacity-50`} onClick={() => { for (const e of freeMaster(s)) logAction(e.type, { ...e }); commit(); }}>Break the seal</button>
+          </>
+        )}
+        {closeBtn}
+      </div>
+    );
+  }
   if (kind === "H") {
     return (
       <div className={box}><b>{SPOT_LABEL.H}</b>
-        {!s.sealed ? <p className="mt-2">[PLACEHOLDER] The guild is running fine. Nothing to rebuild yet.</p> : (
+        {!s.sealed ? <p className="mt-2">The guild is running fine. Nothing to rebuild yet.</p> : (
           <>
-            <p className="mt-2">Rebuild the guild by hiring staff. Rebuilt: {s.staff.length}/{STAFF.length} [PLACEHOLDER: staff are paid from your coins; you have {s.player.coins}].</p>
+            <p className="mt-2">Rebuild the guild by hiring staff. Rebuilt: {s.staff.length}/{STAFF.length} Staff are paid from guild funds (you have {s.guildFunds}); quests and rank-ups add to the funds, your coins stay yours.</p>
             {STAFF.map((st) => (
               <button key={st.id} disabled={s.staff.includes(st.id) || !canHire(s, st.id)} className={`${btn} disabled:opacity-50`} onClick={() => { for (const e of hireStaff(s, st.id)) logAction(e.type, { ...e }); say(`Hired: ${st.name}`); commit(); }}>
                 {st.name} (cost {st.cost}){s.staff.includes(st.id) ? " [hired]" : ""}{st.id === HEALER_ID ? " - heals you at the desk [PLACEHOLDER effect]" : " - effect not decided yet"}
@@ -366,7 +398,7 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }:
       <p className="mt-1">Reward: {TRIAL_QUEST.reward.coins} coins, {TRIAL_QUEST.reward.exp} EXP</p>
       {s.flags.questDone ? <p className="mt-2">Done.</p>
         : s.flags.questTaken ? <p className="mt-2">Taken. Go to the field (east, through the door).</p>
-        : <button className={btn} onClick={() => { s.flags.questTaken = true; logAction("quest_taken"); commit(); close(); }}>Take quest</button>}
+        : <button className={btn} onClick={() => { s.flags.questTaken = true; logAction("quest_taken"); addTip(s, "trial"); commit(); close(); }}>Take quest</button>}
       <RankSection s={s} commit={commit} say={say} openMsg={openMsg} btn={btn} />
       {closeBtn}
     </div>
@@ -379,7 +411,7 @@ function RankSection({ s, commit, say, openMsg, btn }: { s: GameState; commit: (
   const take = (type: "rank" | "special" | "exam") => { if (startQuest(s, type)) { logAction("rank_task_taken", { type }); commit(); say("Task taken. Go to the field."); } };
   return (
     <div className="mt-4 border-t border-line pt-2">
-      <b>Rank {RANKS[s.rank]}</b>{last ? " (top rank)" : ` → ${RANKS[s.rank + 1]} [PLACEHOLDER ladder]`}
+      <b>Rank {RANKS[s.rank]}</b>{last ? " (top rank)" : ` → ${RANKS[s.rank + 1]}`}
       {!last && <p className="mt-1">Needs {req.quests} rank quests ({s.rankProgress.quests} done), the special quest ({s.rankProgress.special ? "done" : "not done"}) and the exam ({s.rankProgress.exam ? "passed" : "not passed"}).</p>}
       {s.active && <p className="mt-1">Active: {s.active.type === "rank" ? RANK_QUEST.title : s.active.type === "special" ? SPECIAL_QUEST.title : EXAM.title}. <button className="underline" onClick={() => { cancelQuest(s); commit(); }}>Cancel</button></p>}
       {!last && !s.active && (
