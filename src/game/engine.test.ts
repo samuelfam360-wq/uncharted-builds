@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { equipTitle, gainMastery, newMasteries } from "./engine";
+import { castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
 import { migrate } from "./save";
 import { MASTERY_TITLE_LEVEL, masteryXpNeeded } from "./content";
 import { applyDeath, blocked, newState, nearbySpot, step, TILE, spawnMonsters } from "./engine";
@@ -32,7 +32,7 @@ describe("engine", () => {
   });
   it("killing the monster gives exp and coins and completes the quest", () => {
     const s = newState();
-    s.flags.weaponId = "junk-sword"; s.flags.questTaken = true;
+    s.weaponSlots[0] = "junk-sword"; s.flags.questTaken = true;
     s.player.x = 12 * TILE; s.player.y = 4.5 * TILE;
     s.monsters = [{ x: 12 * TILE + 20, y: 4.5 * TILE, hp: 1, hitCd: 5 }];
     s.player.facing = { x: 1, y: 0 };
@@ -63,7 +63,7 @@ describe("engine", () => {
   });
 
   it("hitting a monster grows that weapon's mastery", () => {
-    const s = newState(); s.flags.weaponId = "junk-hammer";
+    const s = newState(); s.weaponSlots[0] = "junk-hammer";
     s.player.x = 12 * TILE; s.player.y = 4.5 * TILE; s.player.facing = { x: 1, y: 0 };
     s.monsters = [{ x: 12 * TILE + 15, y: 4.5 * TILE, hp: 99, hitCd: 99 }];
     step(s, { dx: 0, dy: 0, attack: true }, 0.016);
@@ -93,11 +93,90 @@ describe("engine", () => {
   });
   it("old slice 1 saves load with the new fields", () => {
     const old = { ...newState(), version: 1 } as Record<string, unknown>;
-    delete old.masteries; delete old.titles; delete old.equippedTitle;
-    (old.flags as { weaponId: string }).weaponId = "junk1";
+    delete old.masteries; delete old.titles; delete old.equippedTitle; delete old.weaponSlots; delete old.skills; delete old.combined; delete old.skillCds;
+    (old.flags as { weaponId: string }).weaponId = "junk-sword";
     const s = migrate(old);
     expect(s.version).toBe(2);
     expect(s.masteries).toEqual(newMasteries());
-    expect(s.flags.weaponId).toBeNull();
+    expect(s.weaponSlots).toEqual(["junk-sword", null, null, null]);
+  });
+
+  it("slots unlock by character level and a weapon cannot sit in two slots", () => {
+    const s = newState();
+    expect(slotsUnlocked(1)).toBe(1); expect(slotsUnlocked(12)).toBe(2); expect(slotsUnlocked(36)).toBe(4);
+    expect(equipWeapon(s, 1, "junk-sword")).toBe(false);
+    s.player.level = 12;
+    expect(equipWeapon(s, 0, "junk-sword")).toBe(true);
+    expect(equipWeapon(s, 1, "junk-sword")).toBe(true);
+    expect(s.weaponSlots.slice(0, 2)).toEqual([null, "junk-sword"]);
+    expect(equipWeapon(s, 0, "nope")).toBe(false);
+  });
+  it("two equipped weapons both attack and both masteries grow", () => {
+    const s = newState(); s.player.level = 12;
+    equipWeapon(s, 0, "junk-sword"); equipWeapon(s, 1, "junk-hammer");
+    s.player.x = 12 * TILE; s.player.y = 4.5 * TILE; s.player.facing = { x: 1, y: 0 };
+    s.monsters = [{ x: 12 * TILE + 15, y: 4.5 * TILE, hp: 99, hitCd: 99 }];
+    expect(equippedWeapons(s)).toHaveLength(2);
+    step(s, { dx: 0, dy: 0, attack: true }, 0.016);
+    expect(s.masteries.sword.xp).toBe(1); expect(s.masteries.hammer.xp).toBe(1);
+  });
+  it("mastery level 3 unlocks the mastery skill; skill appears on the bar only with that weapon equipped", () => {
+    const s = newState(); const ev: ReturnType<typeof step> = [];
+    gainMastery(s, "sword", 2 + 4, ev);
+    expect(s.masteries.sword.level).toBe(3);
+    expect(ev.some((e) => e.type === "skill_unlocked")).toBe(true);
+    expect(skillBar(s)).toHaveLength(0);
+    equipWeapon(s, 0, "junk-sword");
+    expect(skillBar(s).map((x) => x.id)).toEqual(["skill-sword"]);
+  });
+  it("casting a skill hits monsters in range, has a cooldown and grows the skill", () => {
+    const s = newState(); const ev: ReturnType<typeof step> = [];
+    gainMastery(s, "sword", 6, ev); equipWeapon(s, 0, "junk-sword");
+    s.monsters = [{ x: s.player.x + 20, y: s.player.y, hp: 50, hitCd: 99 }, { x: s.player.x + 500, y: s.player.y, hp: 50, hitCd: 99 }];
+    const e1 = castSkill(s, 0);
+    expect(e1[0]).toMatchObject({ type: "skill_used", hits: 1 });
+    expect(s.monsters[0].hp).toBeLessThan(50); expect(s.monsters[1].hp).toBe(50);
+    expect(castSkill(s, 0)).toHaveLength(0); // cooldown
+    expect(s.skills["skill-sword"].xp).toBe(1);
+    step(s, { dx: 0, dy: 0, attack: false }, 3.1);
+    expect(castSkill(s, 0)).toHaveLength(1);
+  });
+  it("combining two skills makes a new skill and keeps the originals", () => {
+    const s = newState(); const ev: ReturnType<typeof step> = [];
+    gainMastery(s, "sword", 6, ev); gainMastery(s, "dagger", 6, ev);
+    const c = combineSkills(s, "skill-sword", "skill-dagger");
+    expect(c).not.toBeNull();
+    expect(s.skills["skill-sword"]).toBeDefined(); expect(s.skills["skill-dagger"]).toBeDefined();
+    expect(combineSkills(s, "skill-dagger", "skill-sword")).toBeNull(); // same pair
+    expect(combineSkills(s, "skill-sword", "skill-staff")).toBeNull(); // staff skill not unlocked
+    expect(skillBar(s).some((x) => x.id === c!.id)).toBe(true);
+  });
+  it("merge needs character level 30 and both masteries at 50", () => {
+    const s = newState(); const ev: ReturnType<typeof step> = [];
+    const m = { id: "sword-staff", a: "sword", b: "staff", note: "spellblade" } as const;
+    expect(mergeStatus(s, m)).toBe("locked");
+    s.masteries.sword.level = 50; s.masteries.staff.level = 50;
+    expect(mergeStatus(s, m)).toBe("locked"); // char level 1
+    s.player.level = 30;
+    expect(mergeStatus(s, m)).toBe("ready");
+    expect(doMerge(s, "sword-staff")).toHaveLength(1);
+    expect(s.titles).toContain("merge-sword-staff");
+    expect(mergeStatus(s, m)).toBe("done");
+    expect(doMerge(s, "sword-staff")).toHaveLength(0);
+    expect(s.masteries.sword.level).toBe(50); // originals kept
+    expect(titleName("merge-sword-staff")).toContain("spellblade");
+    void ev;
+  });
+  it("a merge title gives a bigger placeholder bonus when equipped", () => {
+    const s = newState(); s.titles = ["merge-sword-staff"]; const before = s.player.maxHp;
+    equipTitle(s, "merge-sword-staff");
+    expect(s.player.maxHp).toBe(before + 2);
+  });
+  it("old saves get the skills of masteries already at level 3 or more", () => {
+    const old = { ...newState(), version: 2 } as Record<string, unknown>;
+    delete old.skills; delete old.weaponSlots; delete old.combined;
+    (old.masteries as Record<string, { level: number; xp: number }>).dagger = { level: 7, xp: 0 };
+    const s = migrate(old);
+    expect(Object.keys(s.skills)).toEqual(["skill-dagger"]);
   });
 });

@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { APTITUDE_TEST, BACKSTORY_CARDS, BASIC_TITLES, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MONSTER, PLACEHOLDER_NOTE, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded } from "@/game/content";
+import { APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MONSTER, PLACEHOLDER_NOTE, SKILLS, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
 import {
-  GRID, MAP_H, equipTitle, MAP_W, SPOT_LABEL, TILE, expNeeded, nearbySpot, respawnIfEmpty, step, weaponOf,
+  GRID, MAP_H, MAP_W, SPOT_LABEL, TILE, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, respawnIfEmpty, skillBar, slotsUnlocked, step, titleName,
   type GameEvent, type GameState, type Spot,
 } from "@/game/engine";
 import { loadState, logAction, resetSave, saveState } from "@/game/save";
@@ -14,7 +14,7 @@ const COLORS: Record<string, string> = {
   "#": "#3a3f4b", ".": "#2a2f3a", "+": "#4a4030", g: "#2f5a35", D: "#8a6a3a", T: "#4a6a9a", P: "#7a5a4a", S: "#7a4a8a",
 };
 
-type Panel = null | { kind: Spot } | { kind: "msg"; text: string } | { kind: "masteries" } | { kind: "titles" };
+type Panel = null | { kind: Spot } | { kind: "msg"; text: string } | { kind: "masteries" } | { kind: "titles" } | { kind: "skills" };
 
 export default function Game() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -29,6 +29,7 @@ export default function Game() {
   const [testStep, setTestStep] = useState(0);
   const [ready, setReady] = useState(false);
   const promptRef = useRef<Spot | null>(null);
+  const castRef = useRef<(i: number) => void>(() => undefined);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const setPanel = useCallback((p: Panel) => { panelRef.current = p; setPanelState(p); }, []);
@@ -62,6 +63,7 @@ export default function Game() {
       if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) e.preventDefault();
       if (k === "e" && !keys.current.has("e")) interact();
       if (k === "escape") setPanel(null);
+      if (/^[1-8]$/.test(k) && !panelRef.current) castRef.current(Number(k) - 1);
       keys.current.add(k);
     };
     const up = (e: KeyboardEvent) => keys.current.delete(e.key.toLowerCase());
@@ -74,12 +76,16 @@ export default function Game() {
         if (e.type === "monster_killed") { say(`Defeated ${MONSTER.name}: +${e.exp} EXP, +${e.coins} coin`); respawnAt = performance.now() + 4000; }
         if (e.type === "level_up") say(`Level up! Level ${e.level}`);
         if (e.type === "mastery_level_up") say(`${MASTERIES.find((m) => m.id === e.mastery)?.name} mastery level ${e.level}`);
-        if (e.type === "title_earned") say(`New title: ${BASIC_TITLES.find((t) => t.id === e.id)?.name}`);
+        if (e.type === "title_earned") say(`New title: ${titleName(e.id)}`);
+        if (e.type === "skill_unlocked") say(`Skill unlocked: ${SKILLS.find((x) => x.id === e.id)?.name}`);
+        if (e.type === "skill_level_up") say(`Skill level ${e.level}`);
         if (e.type === "quest_done") say(`Quest done: ${TRIAL_QUEST.title}`);
         if (e.type === "player_died") say(e.lost === "coin" ? "You died. Lost 1 coin." : e.lost === "exp" ? "You died. Lost 5 EXP." : "You died. Nothing to lose.");
       }
       if (events.length) commit();
     };
+
+    castRef.current = (i: number) => { if (!panelRef.current && stateRef.current) handle(castSkill(stateRef.current, i)); };
 
     const loop = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
@@ -105,7 +111,8 @@ export default function Game() {
 
   const s = stateRef.current;
   if (!s) return <div className="p-6 text-muted">Loading...</div>;
-  const w = weaponOf(s);
+  const eq = equippedWeapons(s);
+  const bar = skillBar(s);
 
   const joy = (e: React.PointerEvent<HTMLDivElement>, end = false) => {
     if (end) { touch.current.dx = 0; touch.current.dy = 0; return; }
@@ -122,13 +129,19 @@ export default function Game() {
         <span>HP {s.player.hp}/{s.player.maxHp}</span>
         <span>Lv {s.player.level} ({s.player.exp}/{expNeeded(s.player.level)} EXP)</span>
         <span>Coins {s.player.coins}</span>
-        <span>Weapon: {w ? w.name : "none"}</span>
+        <span>Weapons: {eq.length ? eq.map((x) => x.weapon.name).join(", ") : "none"}</span>
         <span className="flex gap-2">
           <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { logAction("open_masteries"); setPanel({ kind: "masteries" }); }}>Masteries</button>
           <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { logAction("open_titles"); setPanel({ kind: "titles" }); }}>Titles ({s.titles.length})</button>
+          <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { logAction("open_skills"); setTestStep(0); setPanel({ kind: "skills" }); }}>Skills</button>
         </span>
       </div>
-      {w && <div className="rounded bg-panel px-2 py-1 text-xs text-muted">{MASTERIES.find((m) => m.id === w.mastery)?.name} mastery Lv {s.masteries[w.mastery].level}/{MASTERY_CAP} ({s.masteries[w.mastery].xp}/{masteryXpNeeded(s.masteries[w.mastery].level)})</div>}
+      {eq.map(({ weapon: w }) => <div key={w.id} className="rounded bg-panel px-2 py-1 text-xs text-muted">{MASTERIES.find((m) => m.id === w.mastery)?.name} mastery Lv {s.masteries[w.mastery].level}/{MASTERY_CAP} ({s.masteries[w.mastery].xp}/{masteryXpNeeded(s.masteries[w.mastery].level)})</div>)}
+      {bar.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {bar.map((sk, i) => <button key={sk.id} className="rounded bg-panel-2 px-2 py-1 text-xs" onClick={() => castRef.current(i)}>{i + 1}: {sk.name} (Lv {s.skills[sk.id]?.level ?? 1})</button>)}
+        </div>
+      )}
       <div className="relative">
         <canvas ref={canvasRef} width={W} height={H} className="w-full rounded bg-black [image-rendering:pixelated]" />
         {toast && <div className="absolute left-2 right-2 top-2 rounded bg-black/70 p-2 text-sm">{toast}</div>}
@@ -159,7 +172,7 @@ export default function Game() {
         </div>
       </div>
       <p className="text-xs text-muted">
-        PC: WASD or arrows to move, Space to attack, E to use. {PLACEHOLDER_NOTE}{" "}
+        PC: WASD or arrows to move, Space to attack, 1-8 skills, E to use. {PLACEHOLDER_NOTE}{" "}
         <button className="underline" onClick={() => { resetSave(); stateRef.current = newState(); force((n) => n + 1); }}>Reset save</button>
       </p>
     </div>
@@ -180,17 +193,53 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say }: {
           const ms = s.masteries[m.id];
           return <div key={m.id} className="mt-1 flex justify-between rounded bg-panel-2 px-2 py-1"><span>{m.name}</span><span>Lv {ms.level}/{MASTERY_CAP} ({ms.xp}/{masteryXpNeeded(ms.level)})</span></div>;
         })}
+        <p className="mt-3"><b>Merges</b> <span className="text-muted">(need character level {MERGE_CHAR_LEVEL} and both masteries at {MERGE_MASTERY_LEVEL}; you keep both masteries)</span></p>
+        {MERGES.map((m) => {
+          const st2 = mergeStatus(s, m);
+          const nm = (id: string) => MASTERIES.find((x) => x.id === id)?.name;
+          return (
+            <button key={m.id} disabled={st2 !== "ready"} className={`${btn} disabled:opacity-50`} onClick={() => { for (const e of doMerge(s, m.id)) { logAction(e.type, { ...e }); if (e.type === "title_earned") say(`New title: ${titleName(e.id)}`); } commit(); }}>
+              {nm(m.a)} + {nm(m.b)}: {mergeTitleName(m)} [{st2 === "done" ? "merged" : st2 === "ready" ? "tap to merge" : "locked"}]
+            </button>
+          );
+        })}
+        <p className="mt-1 text-muted">Other pairs are not defined yet.</p>
+        {closeBtn}
+      </div>
+    );
+  }
+  if (kind === "skills") {
+    const base = SKILLS.filter((k) => s.skills[k.id]);
+    const pick = st > 0 ? base[st - 1] : null;
+    return (
+      <div className={box}><b>Skills</b> <span className="text-muted">(unlock at mastery level 3 [PLACEHOLDER]; grow by use up to level {SKILL_CAP}; keys 1-8 cast skills of your equipped weapons plus combined skills)</span>
+        {base.length === 0 && <p className="mt-2">No skills yet. Reach mastery level 3 in a weapon.</p>}
+        {base.map((k) => <div key={k.id} className="mt-1 flex justify-between rounded bg-panel-2 px-2 py-1"><span>{k.name}</span><span>Lv {s.skills[k.id].level}/{SKILL_CAP} ({s.skills[k.id].xp}/{skillXpNeeded(s.skills[k.id].level)})</span></div>)}
+        {s.combined.map((c) => <div key={c.id} className="mt-1 flex justify-between rounded bg-panel-2 px-2 py-1"><span>{c.name}</span><span>Lv {s.skills[c.id]?.level ?? 1}/{SKILL_CAP}</span></div>)}
+        {base.length >= 2 && (
+          <>
+            <p className="mt-3"><b>Combine</b> <span className="text-muted">(originals are kept)</span> {pick ? `First: ${pick.name}. Pick the second.` : "Pick the first."}</p>
+            {base.map((k, i) => (
+              <button key={k.id} className={btn} onClick={() => {
+                if (!pick) { setStep(i + 1); return; }
+                const c = combineSkills(s, pick.id, k.id);
+                if (c) { logAction("skill_combined", { id: c.id }); say(`New skill: ${c.name}`); commit(); } else say("Cannot combine those (same skill, or already combined).");
+                setStep(0);
+              }}>{k.name}</button>
+            ))}
+          </>
+        )}
         {closeBtn}
       </div>
     );
   }
   if (kind === "titles") {
     return (
-      <div className={box}><b>Titles</b> <span className="text-muted">(equip one; free to switch; equipped title gives +{TITLE_BONUS_HP} max HP [PLACEHOLDER bonus])</span>
+      <div className={box}><b>Titles</b> <span className="text-muted">(equip one; free to switch; equipped title gives +{TITLE_BONUS_HP} max HP, merge titles +2 [PLACEHOLDER bonuses])</span>
         {s.titles.length === 0 && <p className="mt-2">No titles yet. Reach mastery level {MASTERY_TITLE_LEVEL} in a weapon.</p>}
         {s.titles.map((id) => (
           <button key={id} className={btn} onClick={() => { equipTitle(s, s.equippedTitle === id ? null : id); logAction("equip_title", { id: s.equippedTitle }); commit(); }}>
-            {BASIC_TITLES.find((t) => t.id === id)?.name}{s.equippedTitle === id ? " [equipped, tap to unequip]" : ""}
+            {titleName(id)}{s.equippedTitle === id ? " [equipped, tap to unequip]" : ""}
           </button>
         ))}
         <p className="mt-2 text-muted">Hidden titles will show as ??? later.</p>
@@ -240,13 +289,24 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say }: {
     );
   }
   if (kind === "P") {
+    const n = slotsUnlocked(s.player.level);
+    const slot = Math.min(st, n - 1);
     return (
-      <div className={box}><b>{SPOT_LABEL.P}</b><p className="mt-2">Pick one. You can swap any time.</p>
-        {JUNK_WEAPONS.map((jw) => (
-          <button key={jw.id} className={btn} onClick={() => { s.flags.weaponId = jw.id; logAction("weapon", { id: jw.id }); commit(); say(`Equipped ${jw.name}`); close(); }}>
-            {jw.name} (damage {jw.damage}, range {jw.range}, speed {jw.cooldown.toFixed(2)}s){s.flags.weaponId === jw.id ? " [equipped]" : ""}
-          </button>
-        ))}
+      <div className={box}><b>{SPOT_LABEL.P}</b>
+        <p className="mt-2">Weapon slots: {n} of {SLOT_UNLOCK_LEVELS.length}{n < SLOT_UNLOCK_LEVELS.length ? ` (more at character level ${SLOT_UNLOCK_LEVELS.slice(n).join(", ")} [PLACEHOLDER levels])` : ""}. Pick a slot, then a weapon.</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {s.weaponSlots.map((id, i) => i < n ? (
+            <button key={i} className={`rounded px-2 py-1 ${i === slot ? "bg-gold text-ink" : "bg-panel-2"}`} onClick={() => setStep(i)}>Slot {i + 1}: {id ? JUNK_WEAPONS.find((x) => x.id === id)?.name : "empty"}</button>
+          ) : <span key={i} className="rounded bg-panel-2 px-2 py-1 text-muted">Slot {i + 1}: locked (Lv {SLOT_UNLOCK_LEVELS[i]})</span>)}
+        </div>
+        {JUNK_WEAPONS.map((jw) => {
+          const inSlot = s.weaponSlots.indexOf(jw.id);
+          return (
+            <button key={jw.id} className={btn} onClick={() => { equipWeapon(s, slot, s.weaponSlots[slot] === jw.id ? null : jw.id); logAction("weapon", { slot, id: s.weaponSlots[slot] }); commit(); }}>
+              {jw.name} (damage {jw.damage}, range {jw.range}, speed {jw.cooldown.toFixed(2)}s){inSlot >= 0 ? ` [slot ${inSlot + 1}]` : ""}
+            </button>
+          );
+        })}
         {closeBtn}
       </div>
     );
@@ -281,9 +341,8 @@ function draw(ctx: CanvasRenderingContext2D, s: GameState) {
   ctx.fillStyle = "#4ac"; ctx.fillRect(p.x - 9, p.y - 9, 18, 18);
   ctx.globalAlpha = 1;
   ctx.fillStyle = "#fff"; ctx.fillRect(p.x + p.facing.x * 8 - 2, p.y + p.facing.y * 8 - 2, 4, 4);
-  const w = weaponOf(s);
-  if (w && p.atkFlash > 0) {
+  if (p.atkFlash > 0) {
     ctx.strokeStyle = "#ff6"; ctx.lineWidth = 3; ctx.beginPath();
-    ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + p.facing.x * w.range, p.y + p.facing.y * w.range); ctx.stroke(); ctx.lineWidth = 1;
+    ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + p.facing.x * p.flashRange, p.y + p.facing.y * p.flashRange); ctx.stroke(); ctx.lineWidth = 1;
   }
 }

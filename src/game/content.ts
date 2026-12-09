@@ -60,3 +60,39 @@ export const BACKSTORY_CARDS = [
   { id: "b1", name: "[PLACEHOLDER backstory 1]", coins: 5 },
   { id: "b2", name: "[PLACEHOLDER backstory 2]", coins: 8 },
 ];
+
+// ---- Slice 3 (weapon slots, skills, merges) ----
+
+// PLACEHOLDER (carried over from the old game's idea, not confirmed for this one): weapon slots unlock at these character levels.
+export const SLOT_UNLOCK_LEVELS = [1, 12, 24, 36];
+
+// PLACEHOLDER skills: one generic active skill per mastery. Real skills come from Samuel.
+export const SKILL_UNLOCK_MASTERY = 3; // placeholder: mastery level that unlocks the mastery's skill
+export const SKILL_CAP = 10; // placeholder: skill mastery cap
+export const skillXpNeeded = (level: number) => 3 * level; // placeholder: uses needed for the next skill level
+export const SKILL_DAMAGE_MULT = 2; // placeholder
+export const SKILL_COOLDOWN = 3; // placeholder seconds
+export const SKILL_BONUS_PER_LEVEL = 0.1; // placeholder: +10% damage per skill level
+
+export type Skill = { id: string; name: string; mastery: MasteryId };
+export const SKILLS: Skill[] = MASTERIES.map((m) => ({ id: `skill-${m.id}`, name: `[PLACEHOLDER skill: ${m.name}]`, mastery: m.id }));
+
+// Decided: merge needs character level 30 and mastery level 50 in both masteries.
+export const MERGE_CHAR_LEVEL = 30;
+export const MERGE_MASTERY_LEVEL = 50;
+export const MERGE_TITLE_BONUS_HP = 2; // placeholder
+
+// Samuel's merge examples. The description is his wording; the title name is a PLACEHOLDER.
+// Other pairs are not defined yet.
+export const MERGES: { id: string; a: MasteryId; b: MasteryId; note: string }[] = [
+  { id: "sword-staff", a: "sword", b: "staff", note: "spellblade" },
+  { id: "sword-shield", a: "sword", b: "shield", note: "sword knight" },
+  { id: "staff-dagger", a: "staff", b: "dagger", note: "silent witch / silent mage" },
+  { id: "staff-holy", a: "staff", b: "holy", note: "holy mage" },
+  { id: "arrow-staff", a: "arrow", b: "staff", note: "elemental rogue" },
+  { id: "arrow-strength", a: "arrow", b: "strength", note: "good at long and short range" },
+  { id: "holy-strength", a: "holy", b: "strength", note: "(not described yet)" },
+  { id: "holy-shield", a: "holy", b: "shield", note: "support / tank / heal" },
+  { id: "hammer-staff", a: "hammer", b: "staff", note: "crafts temporary magical weapons" },
+];
+export const mergeTitleName = (m: { note: string }) => `[PLACEHOLDER merge title: ${m.note}]`;
