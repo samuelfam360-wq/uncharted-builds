@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, RANK_QUEST, SEAL_TEXT, SEALED_DOOR_TEXT, STAFF, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
+import { APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, RANK_QUEST, SEAL_TEXT, SEALED_DOOR_TEXT, HOLOGRAM_INTRO, PREVIEW_MORE, TIPS, STAFF, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
 import {
-  GRIDS, MAP_H, MAP_W, SPOT_LABEL, TILE, canEnterZone, canHire, cancelQuest, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
+  GRIDS, MAP_H, MAP_W, SPOT_LABEL, TILE, addTip, canEnterZone, canHire, cancelQuest, mergePreview, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
   type GameEvent, type GameState, type Spot,
 } from "@/game/engine";
 import { loadState, logAction, resetSave, saveState } from "@/game/save";
@@ -83,6 +83,7 @@ export default function Game() {
         if (e.type === "special_done") say("Special quest done.");
         if (e.type === "exam_passed") say("Exam passed.");
         if (e.type === "staff_hired") say(`Hired: ${STAFF.find((x) => x.id === e.id)?.name}`);
+        if (e.type === "tip_added") say("The hologram flickers: a new tip.");
         if (e.type === "zone_changed") say(`Entered ${ZONES[e.zone].name}`);
         if (e.type === "quest_done") say(`Quest done: ${TRIAL_QUEST.title}`);
         if (e.type === "player_died") say(e.lost === "coin" ? "You died. Lost 1 coin." : e.lost === "exp" ? "You died. Lost 5 EXP." : "You died. Nothing to lose.");
@@ -327,7 +328,29 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }:
       </div>
     );
   }
-  if (kind === "M") return <div className={box}><b>{SPOT_LABEL.M}</b><p className="mt-2">{SEALED_DOOR_TEXT}</p>{closeBtn}</div>;
+  if (kind === "M") {
+    const nm = (id: string) => MASTERIES.find((x) => x.id === id)?.name;
+    return (
+      <div className={box}><b>{SPOT_LABEL.M}</b><p className="mt-2">{SEALED_DOOR_TEXT} {HOLOGRAM_INTRO}</p>
+        <p className="mt-3"><b>Tips</b></p>
+        {s.tips.length === 0 ? <p className="text-muted">No tips yet. Take a quest and come back.</p> : s.tips.map((id) => <div key={id} className="mt-1 rounded bg-panel-2 px-2 py-1">{TIPS[id]}</div>)}
+        <p className="mt-3"><b>Merge preview</b> <span className="text-muted">(2 examples per mastery)</span></p>
+        {MASTERIES.map((m) => {
+          const pv = mergePreview(m.id);
+          return (
+            <div key={m.id} className="mt-1 rounded bg-panel-2 px-2 py-1">
+              <b>{m.name}</b>
+              {pv.examples.length === 0 ? <div>???</div> : pv.examples.map((e) => <div key={e.other}>+ {nm(e.other)}: [PLACEHOLDER merge title: {e.note}]</div>)}
+              <div className="text-muted">{PREVIEW_MORE}</div>
+            </div>
+          );
+        })}
+        <p className="mt-3"><b>Hidden titles</b></p>
+        <div className="mt-1 rounded bg-panel-2 px-2 py-1">???</div>
+        {closeBtn}
+      </div>
+    );
+  }
   if (kind === "H") {
     return (
       <div className={box}><b>{SPOT_LABEL.H}</b>
@@ -366,7 +389,7 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }:
       <p className="mt-1">Reward: {TRIAL_QUEST.reward.coins} coins, {TRIAL_QUEST.reward.exp} EXP</p>
       {s.flags.questDone ? <p className="mt-2">Done.</p>
         : s.flags.questTaken ? <p className="mt-2">Taken. Go to the field (east, through the door).</p>
-        : <button className={btn} onClick={() => { s.flags.questTaken = true; logAction("quest_taken"); commit(); close(); }}>Take quest</button>}
+        : <button className={btn} onClick={() => { s.flags.questTaken = true; logAction("quest_taken"); addTip(s, "trial"); commit(); close(); }}>Take quest</button>}
       <RankSection s={s} commit={commit} say={say} openMsg={openMsg} btn={btn} />
       {closeBtn}
     </div>

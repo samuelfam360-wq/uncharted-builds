@@ -1,4 +1,4 @@
-import { HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, RANK_QUEST, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SKILL_UNLOCK_MASTERY, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
+import { PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, RANK_QUEST, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SKILL_UNLOCK_MASTERY, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
 
 export const TILE = 32;
 export const MAP_W = 20;
@@ -105,6 +105,7 @@ export type GameState = {
   active: ActiveQuest | null;
   sealed: boolean;
   staff: string[];
+  tips: string[];
   zone: number;
   player: Player;
   monsters: Monster[];
@@ -126,7 +127,8 @@ export type GameEvent =
   | { type: "rank_up"; rank: string }
   | { type: "master_sealed" }
   | { type: "zone_changed"; zone: number }
-  | { type: "staff_hired"; id: string };
+  | { type: "staff_hired"; id: string }
+  | { type: "tip_added"; id: string };
 
 export const START = { x: 3.5 * TILE, y: 11 * TILE };
 
@@ -150,6 +152,7 @@ export function newState(name = "Adventurer"): GameState {
     active: null,
     sealed: false,
     staff: [],
+    tips: [],
     zone: 0,
     player: { x: START.x, y: START.y, hp: 10, maxHp: 10, coins: 0, exp: 0, level: 1, facing: { x: 0, y: 1 }, cds: [0, 0, 0, 0], atkFlash: 0, flashRange: 0, invuln: 0 },
     monsters: spawnMonsters(0, null),
@@ -447,6 +450,7 @@ export function startQuest(s: GameState, type: "rank" | "special" | "exam"): boo
   if (type === "special" && s.rankProgress.special) return false;
   if (type === "exam" && s.rankProgress.exam) return false;
   s.active = type === "rank" ? { type: "rank", kills: 0 } : { type };
+  addTip(s, type);
   if (type !== "rank") s.monsters = s.zone === 0 ? spawnMonsters(0, s.active) : s.monsters;
   return true;
 }
@@ -484,6 +488,22 @@ export function healAtGuild(s: GameState): boolean {
   if (!s.staff.includes(HEALER_ID)) return false;
   s.player.hp = s.player.maxHp;
   return true;
+}
+
+// ---- sealed master hologram ----
+// Tips only exist once the master is sealed (he speaks through the hologram). Each tip is given once.
+export function addTip(s: GameState, id: string): GameEvent[] {
+  if (!s.sealed || !TIPS[id] || s.tips.includes(id)) return [];
+  s.tips.push(id);
+  return [{ type: "tip_added", id }];
+}
+
+// Merge preview for one mastery: at most 2 examples, then always "and more".
+export function mergePreview(mastery: MasteryId): { examples: { other: MasteryId; note: string }[] } {
+  const examples = MERGES.filter((m) => m.a === mastery || m.b === mastery)
+    .slice(0, PREVIEW_MAX_EXAMPLES)
+    .map((m) => ({ other: m.a === mastery ? m.b : m.a, note: m.note }));
+  return { examples };
 }
 
 // ---- zones ----

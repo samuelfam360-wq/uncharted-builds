@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
+import { addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
 import { migrate } from "./save";
 import { MASTERY_TITLE_LEVEL, masteryXpNeeded } from "./content";
 import { applyDeath, blocked, newState, nearbySpot, step, TILE, spawnMonsters } from "./engine";
@@ -284,5 +284,27 @@ describe("engine", () => {
   it("old saves get an empty staff list", () => {
     const old = { ...newState(), version: 2 } as Record<string, unknown>; delete old.staff;
     expect(migrate(old).staff).toEqual([]);
+  });
+
+  it("tips only come after the seal, once each, when a task is taken", () => {
+    const s = newState();
+    expect(addTip(s, "rank")).toHaveLength(0);
+    startQuest(s, "rank"); expect(s.tips).toEqual([]);
+    cancelQuest(s);
+    s.sealed = true;
+    startQuest(s, "rank"); expect(s.tips).toEqual(["rank"]);
+    cancelQuest(s); startQuest(s, "rank"); expect(s.tips).toEqual(["rank"]); // once
+    cancelQuest(s); startQuest(s, "special"); expect(s.tips).toEqual(["rank", "special"]);
+    expect(addTip(s, "nope")).toHaveLength(0);
+  });
+  it("the merge preview shows at most 2 examples per mastery", () => {
+    expect(mergePreview("staff").examples).toHaveLength(2);
+    expect(mergePreview("sword").examples).toHaveLength(2);
+    expect(mergePreview("dagger").examples).toEqual([{ other: "staff", note: "silent witch / silent mage" }]);
+    expect(mergePreview("gun").examples).toEqual([]);
+  });
+  it("old saves get an empty tip list", () => {
+    const old = { ...newState(), version: 2 } as Record<string, unknown>; delete old.tips;
+    expect(migrate(old).tips).toEqual([]);
   });
 });

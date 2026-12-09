@@ -132,3 +132,17 @@ export const STAFF: { id: string; role: string; name: string; cost: number }[] =
 }));
 export const HEALER_ID = "healer"; // placeholder effect: free full heal at the registration desk
 export const SEALED_DOOR_TEXT = "[PLACEHOLDER] The sealed door of the Guild Master. Something glows inside.";
+
+// ---- Slice 6 (sealed master hologram) ----
+// Decided: the sealed master gives hologram tips when a quest triggers. Tips are always vague with "?".
+// The merge preview shows only 2 examples per mastery, then "and more, you'll know when you reach it". Hidden titles show as ???.
+// All tip wording is a PLACEHOLDER.
+export const TIPS: Record<string, string> = {
+  trial: "[PLACEHOLDER tip] A first step is just a first step... or is it?",
+  rank: "[PLACEHOLDER tip] Repetition teaches something that one try does not?",
+  special: "[PLACEHOLDER tip] Some opponents stand out for a reason?",
+  exam: "[PLACEHOLDER tip] A test shows more than the one who sets it?",
+};
+export const PREVIEW_MAX_EXAMPLES = 2;
+export const PREVIEW_MORE = "and more, you'll know when you reach it";
+export const HOLOGRAM_INTRO = "[PLACEHOLDER] A hologram of the Guild Master flickers on at the sealed door.";
