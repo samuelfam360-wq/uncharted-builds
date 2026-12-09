@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
+import { canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
 import { migrate } from "./save";
 import { MASTERY_TITLE_LEVEL, masteryXpNeeded } from "./content";
 import { applyDeath, blocked, newState, nearbySpot, step, TILE, spawnMonsters } from "./engine";
@@ -178,5 +178,82 @@ describe("engine", () => {
     (old.masteries as Record<string, { level: number; xp: number }>).dagger = { level: 7, xp: 0 };
     const s = migrate(old);
     expect(Object.keys(s.skills)).toEqual(["skill-dagger"]);
+  });
+
+  it("rank quest counts kills and a rank-up needs quests, the special quest and the exam", () => {
+    const s = newState();
+    expect(rankUpReady(s)).toBe(false);
+    expect(startQuest(s, "rank")).toBe(true);
+    expect(startQuest(s, "special")).toBe(false); // one at a time
+    s.weaponSlots[0] = "junk-sword";
+    for (let n = 0; n < 6; n++) { // two rank quests of 3 kills
+      if (!s.active) startQuest(s, "rank");
+      s.player.x = 12 * TILE; s.player.y = 4.5 * TILE; s.player.facing = { x: 1, y: 0 };
+      s.monsters = [{ x: 12 * TILE + 15, y: 4.5 * TILE, hp: 1, kind: "normal", hitCd: 99 }];
+      step(s, { dx: 0, dy: 0, attack: true }, 0.4);
+    }
+    expect(s.rankProgress.quests).toBe(2);
+    expect(rankUpReady(s)).toBe(false);
+    s.rankProgress.special = true; expect(rankUpReady(s)).toBe(false);
+    s.rankProgress.exam = true; expect(rankUpReady(s)).toBe(true);
+    const ev = rankUp(s);
+    expect(ev[0]).toMatchObject({ type: "rank_up", rank: "E" });
+    expect(s.rank).toBe(1);
+    expect(s.rankProgress).toEqual({ quests: 0, special: false, exam: false });
+  });
+  it("killing the special monster and the exam monster completes those tasks", () => {
+    const s = newState(); s.weaponSlots[0] = "junk-sword";
+    startQuest(s, "special");
+    expect(s.monsters.some((m) => m.kind === "special")).toBe(true);
+    s.player.x = 12 * TILE; s.player.y = 4.5 * TILE; s.player.facing = { x: 1, y: 0 };
+    s.monsters = [{ x: 12 * TILE + 15, y: 4.5 * TILE, hp: 1, kind: "special", hitCd: 99 }];
+    step(s, { dx: 0, dy: 0, attack: true }, 0.4);
+    expect(s.rankProgress.special).toBe(true); expect(s.active).toBeNull();
+    startQuest(s, "exam");
+    expect(s.monsters.some((m) => m.kind === "exam")).toBe(true);
+    s.monsters = [{ x: 12 * TILE + 15, y: 4.5 * TILE, hp: 1, kind: "exam", hitCd: 99 }];
+    s.player.cds = [0, 0, 0, 0];
+    step(s, { dx: 0, dy: 0, attack: true }, 0.4);
+    expect(s.rankProgress.exam).toBe(true);
+    expect(startQuest(s, "special")).toBe(false); // already done this rank
+    cancelQuest(s);
+  });
+  it("reaching Rank A seals the master once", () => {
+    const s = newState(); s.rank = 4; // B
+    s.rankProgress = { quests: 99, special: true, exam: true };
+    const ev = rankUp(s);
+    expect(ev.map((e) => e.type)).toEqual(["rank_up", "master_sealed"]);
+    expect(s.sealed).toBe(true);
+    s.rankProgress = { quests: 99, special: true, exam: true };
+    expect(rankUp(s).map((e) => e.type)).toEqual(["rank_up"]); // S: no second seal
+  });
+  it("cannot rank past SSS", () => {
+    const s = newState(); s.rank = 8; s.rankProgress = { quests: 99, special: true, exam: true };
+    expect(rankUpReady(s)).toBe(false);
+    expect(startQuest(s, "rank")).toBe(false);
+  });
+  it("zones are gated by rank and travel moves the player and spawns that zone's monsters", () => {
+    const s = newState();
+    expect(canEnterZone(s, 1)).toBe(false);
+    expect(travel(s, 1)).toHaveLength(0);
+    s.rank = 2; // D
+    expect(canEnterZone(s, 1)).toBe(true); expect(canEnterZone(s, 2)).toBe(false);
+    expect(travel(s, 1)[0]).toMatchObject({ type: "zone_changed", zone: 1 });
+    expect(s.zone).toBe(1); expect(s.monsters).toHaveLength(2);
+    expect(blocked(5, 5, 1)).toBe(true);
+  });
+  it("death sends you back to the first zone", () => {
+    const s = newState(); s.rank = 2; travel(s, 1); s.player.hp = 1;
+    s.monsters = [{ x: s.player.x + 5, y: s.player.y, hp: 6, kind: "normal", hitCd: 0 }];
+    step(s, { dx: 0, dy: 0, attack: false }, 0.016);
+    expect(s.zone).toBe(0);
+  });
+  it("old saves get rank, zone and monster kinds", () => {
+    const old = { ...newState(), version: 2 } as Record<string, unknown>;
+    delete old.rank; delete old.zone; delete old.rankProgress; delete old.active; delete old.sealed;
+    (old.monsters as { kind?: string }[]).forEach((m) => delete m.kind);
+    const s = migrate(old);
+    expect(s.rank).toBe(0); expect(s.zone).toBe(0); expect(s.sealed).toBe(false);
+    expect(s.monsters[0].kind).toBe("normal");
   });
 });

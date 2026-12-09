@@ -1,10 +1,10 @@
-import { BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SKILL_UNLOCK_MASTERY, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
+import { EXAM_DAMAGE, EXAM_HP_MULT, RANKS, RANK_QUEST, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SKILL_UNLOCK_MASTERY, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
 
 export const TILE = 32;
 export const MAP_W = 20;
 export const MAP_H = 15;
 
-// # wall, . floor, g grass, D registration desk, T aptitude test, P junk weapon pile, S quest board spot
+// # wall, . floor, g grass, D registration desk, T aptitude test, P junk weapon pile, S quest board spot, G zone gate
 const ROWS = [
   "####################",
   "#......#...........#",
@@ -18,21 +18,64 @@ const ROWS = [
   "#..S...#..gggggggg.#",
   "#......#...gggggg..#",
   "#......#...........#",
-  "#......#...........#",
+  "#......#.........G.#",
   "#......#...........#",
   "####################",
 ];
-export const GRID = ROWS.map((r) => r.padEnd(MAP_W, "#").slice(0, MAP_W));
+// Extra zones: open fields with a return gate. PLACEHOLDER layouts.
+const ZONE_ROWS: string[][] = [
+  ROWS,
+  [
+    "####################",
+    "#..................#",
+    "#...ggggg....ggg...#",
+    "#...ggggg....ggg...#",
+    "#..................#",
+    "#......gggggg......#",
+    "#......gggggg......#",
+    "#..................#",
+    "#..ggg.........ggg.#",
+    "#..ggg.........ggg.#",
+    "#..................#",
+    "#..................#",
+    "#.G................#",
+    "#..................#",
+    "####################",
+  ],
+  [
+    "####################",
+    "#..gg..gg..gg..gg..#",
+    "#..................#",
+    "#.gggg..gggg..gggg.#",
+    "#.gggg..gggg..gggg.#",
+    "#..................#",
+    "#..gg..gg..gg..gg..#",
+    "#..................#",
+    "#.gggg..gggg..gggg.#",
+    "#.gggg..gggg..gggg.#",
+    "#..................#",
+    "#..gg..gg..gg..gg..#",
+    "#.G................#",
+    "#..................#",
+    "####################",
+  ],
+];
+export const GRIDS = ZONE_ROWS.map((rows) => rows.map((r) => r.padEnd(MAP_W, "#").slice(0, MAP_W)));
+export const GRID = GRIDS[0];
 
-export type Spot = "D" | "T" | "P" | "S";
+export type Spot = "D" | "T" | "P" | "S" | "G";
 export const SPOT_LABEL: Record<Spot, string> = {
   D: "Registration desk",
   T: "Aptitude test",
   P: "Junk weapon pile",
   S: "Quest board",
+  G: "Zone gate",
 };
 
-export type Monster = { x: number; y: number; hp: number; hitCd: number };
+export type MonsterKind = "normal" | "special" | "exam";
+export type Monster = { x: number; y: number; hp: number; maxHp?: number; kind?: MonsterKind; hitCd: number };
+export type ActiveQuest = { type: "rank"; kills: number } | { type: "special" } | { type: "exam" };
+export type RankProgress = { quests: number; special: boolean; exam: boolean };
 export type Player = {
   x: number; y: number; hp: number; maxHp: number;
   coins: number; exp: number; level: number;
@@ -55,6 +98,11 @@ export type GameState = {
   titles: string[];
   equippedTitle: string | null;
   flags: Flags;
+  rank: number;
+  rankProgress: RankProgress;
+  active: ActiveQuest | null;
+  sealed: boolean;
+  zone: number;
   player: Player;
   monsters: Monster[];
 };
@@ -68,7 +116,13 @@ export type GameEvent =
   | { type: "title_earned"; id: string }
   | { type: "skill_unlocked"; id: string }
   | { type: "skill_used"; id: string; hits: number }
-  | { type: "skill_level_up"; id: string; level: number };
+  | { type: "skill_level_up"; id: string; level: number }
+  | { type: "rank_quest_done" }
+  | { type: "special_done" }
+  | { type: "exam_passed" }
+  | { type: "rank_up"; rank: string }
+  | { type: "master_sealed" }
+  | { type: "zone_changed"; zone: number };
 
 export const START = { x: 3.5 * TILE, y: 11 * TILE };
 
@@ -87,8 +141,13 @@ export function newState(name = "Adventurer"): GameState {
     titles: [],
     equippedTitle: null,
     flags: { registered: false, tested: false, questTaken: false, questDone: false },
+    rank: 0,
+    rankProgress: { quests: 0, special: false, exam: false },
+    active: null,
+    sealed: false,
+    zone: 0,
     player: { x: START.x, y: START.y, hp: 10, maxHp: 10, coins: 0, exp: 0, level: 1, facing: { x: 0, y: 1 }, cds: [0, 0, 0, 0], atkFlash: 0, flashRange: 0, invuln: 0 },
-    monsters: spawnMonsters(),
+    monsters: spawnMonsters(0, null),
   };
 }
 
@@ -128,30 +187,37 @@ export function equipTitle(s: GameState, id: string | null): boolean {
   return true;
 }
 
-export function spawnMonsters(): Monster[] {
-  return [{ x: 15 * TILE, y: 4.5 * TILE, hp: MONSTER.hp, hitCd: 0 }];
+// Monsters for a zone. An active special or exam quest adds its monster to the first zone's field.
+export function spawnMonsters(zone = 0, active: ActiveQuest | null = null): Monster[] {
+  const z = ZONES[zone] ?? ZONES[0];
+  const hp = MONSTER.hp * z.hpMult;
+  const out: Monster[] = [];
+  for (let i = 0; i < z.monsters; i++) out.push({ x: (14 + (i % 3)) * TILE, y: (3.5 + i * 2.5) * TILE, hp, maxHp: hp, kind: "normal", hitCd: 0 });
+  if (zone === 0 && active?.type === "special") out.push({ x: 17 * TILE, y: 6.5 * TILE, hp: MONSTER.hp * SPECIAL_HP_MULT, maxHp: MONSTER.hp * SPECIAL_HP_MULT, kind: "special", hitCd: 0 });
+  if (zone === 0 && active?.type === "exam") out.push({ x: 17 * TILE, y: 6.5 * TILE, hp: MONSTER.hp * EXAM_HP_MULT, maxHp: MONSTER.hp * EXAM_HP_MULT, kind: "exam", hitCd: 0 });
+  return out;
 }
 
-export function tileAt(px: number, py: number): string {
+export function tileAt(px: number, py: number, zone = 0): string {
   const c = Math.floor(px / TILE), r = Math.floor(py / TILE);
   if (r < 0 || c < 0 || r >= MAP_H || c >= MAP_W) return "#";
-  return GRID[r][c];
+  return (GRIDS[zone] ?? GRIDS[0])[r][c];
 }
 
-const SOLID = new Set(["#", "D", "T", "P", "S"]);
+const SOLID = new Set(["#", "D", "T", "P", "S", "G"]);
 const R = 9; // player half-size
-export function blocked(x: number, y: number): boolean {
-  for (const [ox, oy] of [[-R, -R], [R, -R], [-R, R], [R, R]]) if (SOLID.has(tileAt(x + ox, y + oy))) return true;
+export function blocked(x: number, y: number, zone = 0): boolean {
+  for (const [ox, oy] of [[-R, -R], [R, -R], [-R, R], [R, R]]) if (SOLID.has(tileAt(x + ox, y + oy, zone))) return true;
   return false;
 }
 
-export function nearbySpot(p: { x: number; y: number }): Spot | null {
+export function nearbySpot(p: { x: number; y: number }, zone = 0): Spot | null {
   const c = Math.floor(p.x / TILE), r = Math.floor(p.y / TILE);
   for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
     const rr = r + dr, cc = c + dc;
     if (rr < 0 || cc < 0 || rr >= MAP_H || cc >= MAP_W) continue;
-    const ch = GRID[rr][cc];
-    if (ch === "D" || ch === "T" || ch === "P" || ch === "S") return ch;
+    const ch = (GRIDS[zone] ?? GRIDS[0])[rr][cc];
+    if (ch === "D" || ch === "T" || ch === "P" || ch === "S" || ch === "G") return ch;
   }
   return null;
 }
@@ -282,7 +348,8 @@ export function applyDeath(s: GameState): "coin" | "exp" | "nothing" {
   else if (s.player.exp > 0) { s.player.exp = Math.max(0, s.player.exp - 5); lost = "exp"; }
   s.player.hp = s.player.maxHp;
   s.player.x = START.x; s.player.y = START.y;
-  s.monsters = spawnMonsters();
+  s.zone = 0;
+  s.monsters = spawnMonsters(0, s.active);
   return lost;
 }
 
@@ -297,8 +364,8 @@ export function step(s: GameState, input: Input, dt: number): GameEvent[] {
   if (len > 1) { dx /= len; dy /= len; }
   if (len > 0.01) p.facing = { x: dx / Math.max(len, 1), y: dy / Math.max(len, 1) };
   const nx = p.x + dx * SPEED * dt, ny = p.y + dy * SPEED * dt;
-  if (!blocked(nx, p.y)) p.x = nx;
-  if (!blocked(p.x, ny)) p.y = ny;
+  if (!blocked(nx, p.y, s.zone)) p.x = nx;
+  if (!blocked(p.x, ny, s.zone)) p.y = ny;
 
   for (const id of Object.keys(s.skillCds)) s.skillCds[id] = Math.max(0, s.skillCds[id] - dt);
   for (let i = 0; i < p.cds.length; i++) p.cds[i] = Math.max(0, p.cds[i] - dt);
@@ -321,21 +388,24 @@ export function step(s: GameState, input: Input, dt: number): GameEvent[] {
     const d = dist(m, p);
     if (m.hp > 0 && d < 160 && d > 12) {
       const mx = m.x + ((p.x - m.x) / d) * MONSTER.speed * dt, my = m.y + ((p.y - m.y) / d) * MONSTER.speed * dt;
-      if (!blocked(mx, m.y)) m.x = mx;
-      if (!blocked(m.x, my)) m.y = my;
+      if (!blocked(mx, m.y, s.zone)) m.x = mx;
+      if (!blocked(m.x, my, s.zone)) m.y = my;
     }
     if (m.hp > 0 && d < 20 && m.hitCd === 0 && p.invuln === 0) {
-      m.hitCd = 0.8; p.invuln = 0.6; p.hp -= MONSTER.damage;
-      ev.push({ type: "player_hit", amount: MONSTER.damage });
+      const dmg = m.kind === "exam" ? EXAM_DAMAGE : MONSTER.damage;
+      m.hitCd = 0.8; p.invuln = 0.6; p.hp -= dmg;
+      ev.push({ type: "player_hit", amount: dmg });
     }
   }
 
   const dead = s.monsters.filter((m) => m.hp <= 0);
   if (dead.length) {
     s.monsters = s.monsters.filter((m) => m.hp > 0);
-    for (let i = 0; i < dead.length; i++) {
-      ev.push({ type: "monster_killed", exp: MONSTER.exp, coins: MONSTER.coins });
-      gain(s, MONSTER.exp, MONSTER.coins, ev);
+    for (const dm of dead) {
+      const zm = 1 + s.zone; // placeholder: deeper zones pay more
+      ev.push({ type: "monster_killed", exp: MONSTER.exp * zm, coins: MONSTER.coins * zm });
+      gain(s, MONSTER.exp * zm, MONSTER.coins * zm, ev);
+      progressQuest(s, dm.kind ?? "normal", ev);
       if (s.flags.questTaken && !s.flags.questDone) {
         s.flags.questDone = true;
         gain(s, TRIAL_QUEST.reward.exp, TRIAL_QUEST.reward.coins, ev);
@@ -346,6 +416,62 @@ export function step(s: GameState, input: Input, dt: number): GameEvent[] {
 
   if (p.hp <= 0) ev.push({ type: "player_died", lost: applyDeath(s) });
   return ev;
+}
+
+// ---- ranks ----
+function progressQuest(s: GameState, kind: MonsterKind, ev: GameEvent[]) {
+  const a = s.active;
+  if (!a) return;
+  if (a.type === "rank") {
+    a.kills += 1;
+    if (a.kills >= RANK_QUEST.kills) { s.rankProgress.quests += 1; s.active = null; ev.push({ type: "rank_quest_done" }); }
+  } else if (a.type === "special" && kind === "special") {
+    s.rankProgress.special = true; s.active = null; ev.push({ type: "special_done" });
+  } else if (a.type === "exam" && kind === "exam") {
+    s.rankProgress.exam = true; s.active = null; ev.push({ type: "exam_passed" });
+  }
+}
+
+export const rankName = (s: GameState) => RANKS[s.rank];
+
+// Take a rank quest, the special quest or the exam. One at a time. Special and exam spawn their monster in the first zone's field.
+export function startQuest(s: GameState, type: "rank" | "special" | "exam"): boolean {
+  if (s.active) return false;
+  if (s.rank >= RANKS.length - 1) return false;
+  if (type === "special" && s.rankProgress.special) return false;
+  if (type === "exam" && s.rankProgress.exam) return false;
+  s.active = type === "rank" ? { type: "rank", kills: 0 } : { type };
+  if (type !== "rank") s.monsters = s.zone === 0 ? spawnMonsters(0, s.active) : s.monsters;
+  return true;
+}
+export function cancelQuest(s: GameState) { s.active = null; }
+
+export function rankUpReady(s: GameState): boolean {
+  if (s.rank >= RANKS.length - 1) return false;
+  const r = rankReq(s.rank);
+  return s.rankProgress.quests >= r.quests && (!r.special || s.rankProgress.special) && (!r.exam || s.rankProgress.exam);
+}
+export function rankUp(s: GameState): GameEvent[] {
+  if (!rankUpReady(s)) return [];
+  s.rank += 1;
+  s.rankProgress = { quests: 0, special: false, exam: false };
+  const ev: GameEvent[] = [{ type: "rank_up", rank: RANKS[s.rank] }];
+  if (RANKS[s.rank] === SEAL_RANK && !s.sealed) { s.sealed = true; ev.push({ type: "master_sealed" }); }
+  return ev;
+}
+
+// ---- zones ----
+export function canEnterZone(s: GameState, zone: number): boolean {
+  const z = ZONES[zone];
+  return !!z && s.rank >= RANKS.indexOf(z.minRank);
+}
+const ZONE_ARRIVAL = { x: 3.5 * TILE, y: 11 * TILE };
+export function travel(s: GameState, zone: number): GameEvent[] {
+  if (!canEnterZone(s, zone) || zone === s.zone) return [];
+  s.zone = zone;
+  s.player.x = ZONE_ARRIVAL.x; s.player.y = ZONE_ARRIVAL.y;
+  s.monsters = spawnMonsters(zone, s.active);
+  return [{ type: "zone_changed", zone }];
 }
 
 function gain(s: GameState, exp: number, coins: number, ev: GameEvent[]) {
@@ -359,5 +485,5 @@ function gain(s: GameState, exp: number, coins: number, ev: GameEvent[]) {
 
 // Monster respawn so the field is never empty after the first kill.
 export function respawnIfEmpty(s: GameState) {
-  if (s.monsters.length === 0) s.monsters = spawnMonsters();
+  if (s.monsters.length === 0) s.monsters = spawnMonsters(s.zone, s.active);
 }

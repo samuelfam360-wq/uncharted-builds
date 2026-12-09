@@ -96,3 +96,26 @@ export const MERGES: { id: string; a: MasteryId; b: MasteryId; note: string }[] 
   { id: "hammer-staff", a: "hammer", b: "staff", note: "crafts temporary magical weapons" },
 ];
 export const mergeTitleName = (m: { note: string }) => `[PLACEHOLDER merge title: ${m.note}]`;
+
+// ---- Slice 4 (ranks and zones) ----
+
+// Rank ladder. Samuel gave only F (start), A (the attack happens) and SSS (top). The ranks between are PLACEHOLDERS.
+export const RANKS = ["F", "E", "D", "C", "B", "A", "S", "SS", "SSS"];
+export const SEAL_RANK = "A"; // decided: the master is sealed when the main character reaches Rank A
+export const SEAL_TEXT = "[PLACEHOLDER] The guild is attacked. The Guild Master seals himself inside the guild building with a forbidden skill.";
+
+// Decided: a rank-up needs quest count + special quests + an exam. All numbers and quest/exam content are PLACEHOLDERS.
+export const rankReq = (rankIndex: number) => ({ quests: 2 + rankIndex, special: 1, exam: true });
+export const RANK_QUEST = { title: "[PLACEHOLDER rank quest]", text: "[PLACEHOLDER] Defeat 3 monsters.", kills: 3 };
+export const SPECIAL_QUEST = { title: "[PLACEHOLDER special quest]", text: "[PLACEHOLDER] Defeat the special monster in the field." };
+export const EXAM = { title: "[PLACEHOLDER rank exam]", text: "[PLACEHOLDER] Defeat the exam monster in the field." };
+export const SPECIAL_HP_MULT = 3; // placeholder
+export const EXAM_HP_MULT = 5; // placeholder
+export const EXAM_DAMAGE = 2; // placeholder
+
+// Decided: rank gates zones. Zone names, count and which rank opens each are PLACEHOLDERS.
+export const ZONES: { id: number; name: string; minRank: string; hpMult: number; monsters: number }[] = [
+  { id: 0, name: "[PLACEHOLDER zone 1]", minRank: "F", hpMult: 1, monsters: 1 },
+  { id: 1, name: "[PLACEHOLDER zone 2]", minRank: "D", hpMult: 2, monsters: 2 },
+  { id: 2, name: "[PLACEHOLDER zone 3]", minRank: "B", hpMult: 4, monsters: 3 },
+];
