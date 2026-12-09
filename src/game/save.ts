@@ -1,5 +1,5 @@
 import { SKILLS, SKILL_UNLOCK_MASTERY } from "./content";
-import { newMasteries, newState, type GameState } from "./engine";
+import { initAllies, newMasteries, newState, type GameState } from "./engine";
 
 const SAVE_KEY = "gm-save-v1";
 const LOG_KEY = "gm-log-v1";
@@ -47,6 +47,8 @@ export function migrate(raw: unknown): GameState {
   out.tips = s.tips ?? [];
   out.guildFunds = s.guildFunds ?? 0;
   out.won = s.won ?? false;
+  out.allies = s.allies ?? [];
+  if (out.sealed) initAllies(out); // old sealed saves get their allies at the seal rank
   out.monsters = (s.monsters ?? base.monsters).map((m) => ({ ...m, kind: m.kind ?? "normal", maxHp: m.maxHp ?? Math.max(m.hp, 1) }));
   out.player.cds = [0, 0, 0, 0];
   out.player.flashRange = 0;
