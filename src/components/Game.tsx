@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, RANK_QUEST, SEAL_TEXT, SEALED_DOOR_TEXT, HOLOGRAM_INTRO, PREVIEW_MORE, TIPS, WIN_TEXT, RANK_NAMES, STAFF, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
+import { APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, RANK_QUEST, SEAL_TEXT, SEALED_DOOR_TEXT, HOLOGRAM_INTRO, PREVIEW_MORE, TIPS, ALLIES, allyRankCost, WIN_TEXT, RANK_NAMES, STAFF, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
 import {
-  GRIDS, MAP_H, MAP_W, SPOT_LABEL, TILE, addTip, canEnterZone, canFreeMaster, freeMaster, winChecks, canHire, cancelQuest, mergePreview, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
+  GRIDS, MAP_H, MAP_W, SPOT_LABEL, TILE, addTip, allyRankUp, canAllyRankUp, canEnterZone, canFreeMaster, freeMaster, winChecks, canHire, cancelQuest, mergePreview, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
   type GameEvent, type GameState, type Spot,
 } from "@/game/engine";
 import { loadState, logAction, resetSave, saveState } from "@/game/save";
@@ -81,6 +81,7 @@ export default function Game() {
         if (e.type === "special_done") say("Special quest done.");
         if (e.type === "exam_passed") say("Exam passed.");
         if (e.type === "staff_hired") say(`Hired: ${STAFF.find((x) => x.id === e.id)?.name}`);
+        if (e.type === "ally_rank_up") say(`${ALLIES.find((x) => x.id === e.id)?.name} is now Rank ${e.rank}`);
         if (e.type === "guild_funds") say(`Guild funds +${e.amount}`);
         if (e.type === "tip_added") say("The hologram flickers: a new tip.");
         if (e.type === "zone_changed") say(`Entered ${ZONES[e.zone].name}`);
@@ -347,7 +348,7 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }:
         })}
         <p className="mt-3"><b>Hidden titles</b></p>
         <div className="mt-1 rounded bg-panel-2 px-2 py-1">???</div>
-        <p className="mt-3"><b>Free the Guild Master</b> <span className="text-muted">(draft requirements; the 2 allies are not built yet)</span></p>
+        <p className="mt-3"><b>Free the Guild Master</b> <span className="text-muted">(draft requirements)</span></p>
         {s.won ? <p className="mt-1">{WIN_TEXT}</p> : (
           <>
             {winChecks(s).map((c) => <div key={c.label} className="mt-1 rounded bg-panel-2 px-2 py-1">{c.ok ? "[x]" : "[ ]"} {c.label}</div>)}
@@ -369,6 +370,16 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }:
                 {st.name} (cost {st.cost}){s.staff.includes(st.id) ? " [hired]" : ""}{st.id === HEALER_ID ? " - heals you at the desk [PLACEHOLDER effect]" : " - effect not decided yet"}
               </button>
             ))}
+            <p className="mt-3"><b>Your allies</b> <span className="text-muted">(draft names; ranked up with guild funds)</span></p>
+            {s.allies.map((a) => {
+              const al = ALLIES.find((x) => x.id === a.id);
+              const top = a.rank >= RANKS.length - 1;
+              return (
+                <button key={a.id} disabled={top || !canAllyRankUp(s, a.id)} className={`${btn} disabled:opacity-50`} onClick={() => { for (const e of allyRankUp(s, a.id)) logAction(e.type, { ...e }); commit(); }}>
+                  {al?.name}: Rank {RANKS[a.rank]}{top ? " (top rank)" : ` → ${RANKS[a.rank + 1]} (cost ${allyRankCost(a.rank + 1)} funds)`}
+                </button>
+              );
+            })}
           </>
         )}
         {closeBtn}

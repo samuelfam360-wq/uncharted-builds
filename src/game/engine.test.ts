@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
+import { allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
 import { migrate } from "./save";
 import { MASTERY_TITLE_LEVEL, masteryXpNeeded } from "./content";
 import { applyDeath, blocked, newState, nearbySpot, step, TILE, spawnMonsters } from "./engine";
@@ -322,11 +322,32 @@ describe("engine", () => {
   it("the master can be freed only when every requirement is met", () => {
     const s = newState(); s.sealed = true;
     expect(canFreeMaster(s)).toBe(false); expect(freeMaster(s)).toHaveLength(0);
-    s.rank = 8; s.staff = ["front-desk", "quest-board-manager", "accountant", "healer", "cook", "pet-keeper"];
+    s.rank = 8; s.allies = [{ id: "ally-1", rank: 8 }, { id: "ally-2", rank: 8 }]; s.staff = ["front-desk", "quest-board-manager", "accountant", "healer", "cook", "pet-keeper"];
     s.titles.push("merge-sword-staff"); s.guildFunds = 120;
     expect(winChecks(s).every((c) => c.ok)).toBe(true);
     expect(freeMaster(s)).toEqual([{ type: "master_freed" }]);
     expect(s.won).toBe(true); expect(s.guildFunds).toBe(20);
     expect(freeMaster(s)).toHaveLength(0);
+  });
+
+  it("allies appear at Rank A when the master is sealed, and rank up with guild funds", () => {
+    const s = newState(); s.rankProgress = { quests: 99, special: true, exam: true }; s.rank = 4;
+    expect(s.allies).toHaveLength(0);
+    rankUp(s);
+    expect(s.sealed).toBe(true);
+    expect(s.allies.map((a) => a.rank)).toEqual([5, 5]);
+    s.guildFunds = 0; expect(canAllyRankUp(s, "ally-1")).toBe(false);
+    s.guildFunds = 10;
+    expect(allyRankUp(s, "ally-1")).toEqual([{ type: "ally_rank_up", id: "ally-1", rank: "S" }]);
+    expect(s.guildFunds).toBe(0); expect(s.allies[0].rank).toBe(6); expect(s.allies[1].rank).toBe(5);
+  });
+  it("old sealed saves get allies; win needs both allies at SSS", () => {
+    const old = JSON.parse(JSON.stringify(newState())); old.sealed = true; delete old.allies;
+    const m = migrate(old);
+    expect(m.allies.map((a) => a.rank)).toEqual([5, 5]);
+    m.rank = 8; m.staff = ["front-desk", "quest-board-manager", "accountant", "healer", "cook", "pet-keeper"]; m.titles.push("merge-sword-staff"); m.guildFunds = 200;
+    expect(canFreeMaster(m)).toBe(false);
+    m.allies.forEach((a) => (a.rank = 8));
+    expect(canFreeMaster(m)).toBe(true);
   });
 });

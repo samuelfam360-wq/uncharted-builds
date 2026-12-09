@@ -1,4 +1,4 @@
-import { FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, RANK_QUEST, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SKILL_UNLOCK_MASTERY, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
+import { ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, RANK_QUEST, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SKILL_UNLOCK_MASTERY, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
 
 export const TILE = 32;
 export const MAP_W = 20;
@@ -106,6 +106,7 @@ export type GameState = {
   sealed: boolean;
   staff: string[];
   guildFunds: number;
+  allies: { id: string; rank: number }[];
   won: boolean;
   tips: string[];
   zone: number;
@@ -132,7 +133,8 @@ export type GameEvent =
   | { type: "staff_hired"; id: string }
   | { type: "tip_added"; id: string }
   | { type: "guild_funds"; amount: number }
-  | { type: "master_freed" };
+  | { type: "master_freed" }
+  | { type: "ally_rank_up"; id: string; rank: string };
 
 export const START = { x: 3.5 * TILE, y: 11 * TILE };
 
@@ -157,6 +159,7 @@ export function newState(name = "Adventurer"): GameState {
     sealed: false,
     staff: [],
     guildFunds: 0,
+    allies: [],
     won: false,
     tips: [],
     zone: 0,
@@ -473,7 +476,7 @@ export function rankUp(s: GameState): GameEvent[] {
   s.rankProgress = { quests: 0, special: false, exam: false };
   const ev: GameEvent[] = [{ type: "rank_up", rank: RANKS[s.rank] }];
   addFunds(s, FUNDS_PER_QUEST.rankUp, ev);
-  if (RANKS[s.rank] === SEAL_RANK && !s.sealed) { s.sealed = true; ev.push({ type: "master_sealed" }); }
+  if (RANKS[s.rank] === SEAL_RANK && !s.sealed) { s.sealed = true; initAllies(s); ev.push({ type: "master_sealed" }); }
   return ev;
 }
 
@@ -495,11 +498,27 @@ export function hireStaff(s: GameState, id: string): GameEvent[] {
   return [{ type: "staff_hired", id }];
 }
 export const guildProgress = (s: GameState) => s.staff.length / STAFF.length;
+// Allies start at the seal rank (the top 3 A-ranks are you and your 2 allies) and are ranked up with guild funds.
+export function initAllies(s: GameState) {
+  if (s.allies.length === 0) s.allies = ALLIES.map((a) => ({ id: a.id, rank: RANKS.indexOf(SEAL_RANK) }));
+}
+export function canAllyRankUp(s: GameState, id: string): boolean {
+  const a = s.allies.find((x) => x.id === id);
+  return !!a && s.sealed && a.rank < RANKS.length - 1 && s.guildFunds >= allyRankCost(a.rank + 1);
+}
+export function allyRankUp(s: GameState, id: string): GameEvent[] {
+  if (!canAllyRankUp(s, id)) return [];
+  const a = s.allies.find((x) => x.id === id)!;
+  a.rank += 1;
+  s.guildFunds -= allyRankCost(a.rank);
+  return [{ type: "ally_rank_up", id, rank: RANKS[a.rank] }];
+}
 // Win condition (DRAFT): main character at the top rank, all staff hired, at least one merge done, and enough guild funds for the ritual.
-// Samuel's "3 SSS members" needs the 2 allies, which are not built yet.
+// Samuel's "3 SSS members": the main character and both allies must be at the top rank.
 export function winChecks(s: GameState): { label: string; ok: boolean }[] {
   return [
     { label: `Main character at Rank ${WIN_RANK}`, ok: RANKS[s.rank] === WIN_RANK },
+    { label: `Both allies at Rank ${WIN_RANK}`, ok: s.allies.length === ALLIES.length && s.allies.every((a) => RANKS[a.rank] === WIN_RANK) },
     { label: "All staff hired", ok: s.staff.length === STAFF.length },
     { label: "At least one class merge done", ok: s.titles.some((t) => t.startsWith("merge-")) },
     { label: `Guild funds ${WIN_FUNDS} for the ritual (you have ${s.guildFunds})`, ok: s.guildFunds >= WIN_FUNDS },

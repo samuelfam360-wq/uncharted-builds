@@ -156,6 +156,10 @@ export const HOLOGRAM_INTRO = "A hologram of the Guild Master flickers on at the
 export const FUNDS_PER_QUEST = { trial: 5, rank: 5, special: 10, exam: 15, rankUp: 20 };
 // Win condition. Samuel said: 3 SSS members including the main character, plus other requirements. Allies are not built yet.
 // The other requirements below are Claude's DRAFT (Samuel to change): all staff hired, one merge done, the ritual costs guild funds.
+// Allies (Samuel: main character + 2 allies are the top 3 A-ranks when the guild is attacked; whoever meets the conditions becomes master).
+// Names are DRAFT. Allies start at the seal rank and are ranked up with guild funds (cost is a PLACEHOLDER).
+export const ALLIES = [{ id: "ally-1", name: "Rook" }, { id: "ally-2", name: "Pip" }];
+export const allyRankCost = (toRankIndex: number) => 5 * (toRankIndex - 4); // S 10, SS 15, SSS 20 (placeholder)
 export const WIN_RANK = "SSS";
 export const WIN_FUNDS = 100; // placeholder
 export const WIN_TEXT = "You break the seal. The Guild Master steps out, looks at the rebuilt guild, and says: \"...Who ate my snacks?\" The guild is whole again. (More of the story is coming soon.)";
