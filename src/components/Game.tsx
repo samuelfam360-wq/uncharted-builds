@@ -1,0 +1,257 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTER_REMARK, MONSTER, PLACEHOLDER_NOTE, TRIAL_QUEST } from "@/game/content";
+import {
+  GRID, MAP_H, MAP_W, SPOT_LABEL, TILE, expNeeded, nearbySpot, respawnIfEmpty, step, weaponOf,
+  type GameEvent, type GameState, type Spot,
+} from "@/game/engine";
+import { loadState, logAction, resetSave, saveState } from "@/game/save";
+import { newState } from "@/game/engine";
+
+const W = MAP_W * TILE, H = MAP_H * TILE;
+const COLORS: Record<string, string> = {
+  "#": "#3a3f4b", ".": "#2a2f3a", "+": "#4a4030", g: "#2f5a35", D: "#8a6a3a", T: "#4a6a9a", P: "#7a5a4a", S: "#7a4a8a",
+};
+
+type Panel = null | { kind: Spot } | { kind: "msg"; text: string };
+
+export default function Game() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stateRef = useRef<GameState | null>(null);
+  const keys = useRef<Set<string>>(new Set());
+  const touch = useRef({ dx: 0, dy: 0, attack: false });
+  const panelRef = useRef<Panel>(null);
+  const [panel, setPanelState] = useState<Panel>(null);
+  const [, force] = useState(0);
+  const [toast, setToast] = useState("");
+  const [prompt, setPrompt] = useState<Spot | null>(null);
+  const [testStep, setTestStep] = useState(0);
+  const [ready, setReady] = useState(false);
+  const promptRef = useRef<Spot | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const setPanel = useCallback((p: Panel) => { panelRef.current = p; setPanelState(p); }, []);
+  const say = useCallback((t: string) => {
+    setToast(t);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(""), 3000);
+  }, []);
+  const commit = useCallback(() => { if (stateRef.current) saveState(stateRef.current); force((n) => n + 1); }, []);
+
+  useEffect(() => {
+    stateRef.current = loadState();
+    logAction("session_start");
+    setReady(true);
+  }, []);
+
+  const interact = useCallback(() => {
+    const s = stateRef.current;
+    if (!s || panelRef.current) return;
+    const spot = nearbySpot(s.player);
+    if (spot) { logAction("interact", { spot }); setTestStep(0); setPanel({ kind: spot }); }
+  }, [setPanel]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const canvas = canvasRef.current!;
+    const ctx = canvas.getContext("2d")!;
+    let raf = 0, last = performance.now(), respawnAt = 0;
+    const down = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) e.preventDefault();
+      if (k === "e" && !keys.current.has("e")) interact();
+      if (k === "escape") setPanel(null);
+      keys.current.add(k);
+    };
+    const up = (e: KeyboardEvent) => keys.current.delete(e.key.toLowerCase());
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+
+    const handle = (events: GameEvent[]) => {
+      for (const e of events) {
+        logAction(e.type, "type" in e ? { ...e } : undefined);
+        if (e.type === "monster_killed") { say(`Defeated ${MONSTER.name}: +${e.exp} EXP, +${e.coins} coin`); respawnAt = performance.now() + 4000; }
+        if (e.type === "level_up") say(`Level up! Level ${e.level}`);
+        if (e.type === "quest_done") say(`Quest done: ${TRIAL_QUEST.title}`);
+        if (e.type === "player_died") say(e.lost === "coin" ? "You died. Lost 1 coin." : e.lost === "exp" ? "You died. Lost 5 EXP." : "You died. Nothing to lose.");
+      }
+      if (events.length) commit();
+    };
+
+    const loop = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const s = stateRef.current!;
+      if (!panelRef.current) {
+        const k = keys.current;
+        let dx = (k.has("d") || k.has("arrowright") ? 1 : 0) - (k.has("a") || k.has("arrowleft") ? 1 : 0);
+        let dy = (k.has("s") || k.has("arrowdown") ? 1 : 0) - (k.has("w") || k.has("arrowup") ? 1 : 0);
+        dx += touch.current.dx; dy += touch.current.dy;
+        const attack = k.has(" ") || touch.current.attack;
+        handle(step(s, { dx, dy, attack }, dt));
+        if (s.monsters.length === 0 && respawnAt && now > respawnAt) { respawnIfEmpty(s); respawnAt = 0; }
+        const sp = nearbySpot(s.player);
+        if (sp !== promptRef.current) { promptRef.current = sp; setPrompt(sp); }
+      }
+      draw(ctx, s);
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
+  }, [ready, interact, say, commit, setPanel]);
+
+  const s = stateRef.current;
+  if (!s) return <div className="p-6 text-muted">Loading...</div>;
+  const w = weaponOf(s);
+
+  const joy = (e: React.PointerEvent<HTMLDivElement>, end = false) => {
+    if (end) { touch.current.dx = 0; touch.current.dy = 0; return; }
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = (e.clientX - (r.left + r.width / 2)) / (r.width / 2), y = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+    const l = Math.hypot(x, y) || 1;
+    touch.current.dx = Math.abs(x) < 0.2 ? 0 : x / Math.max(l, 1);
+    touch.current.dy = Math.abs(y) < 0.2 ? 0 : y / Math.max(l, 1);
+  };
+
+  return (
+    <div className="mx-auto flex max-w-[680px] flex-col gap-2 p-2 text-text select-none">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-panel p-2 text-sm">
+        <span>HP {s.player.hp}/{s.player.maxHp}</span>
+        <span>Lv {s.player.level} ({s.player.exp}/{expNeeded(s.player.level)} EXP)</span>
+        <span>Coins {s.player.coins}</span>
+        <span>Weapon: {w ? w.name : "none"}</span>
+      </div>
+      <div className="relative">
+        <canvas ref={canvasRef} width={W} height={H} className="w-full rounded bg-black [image-rendering:pixelated]" />
+        {toast && <div className="absolute left-2 right-2 top-2 rounded bg-black/70 p-2 text-sm">{toast}</div>}
+        {prompt && !panel && (
+          <button onClick={interact} className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded bg-gold px-3 py-2 text-sm font-semibold text-ink">
+            E: {SPOT_LABEL[prompt]}
+          </button>
+        )}
+        {panel && <PanelView panel={panel} s={s} step={testStep} setStep={setTestStep} close={() => setPanel(null)} commit={commit} say={say} />}
+      </div>
+      <div className="flex items-end justify-between sm:hidden">
+        <div
+          className="h-28 w-28 touch-none rounded-full bg-panel-2"
+          onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); joy(e); }}
+          onPointerMove={(e) => e.buttons && joy(e)}
+          onPointerUp={(e) => joy(e, true)}
+          onPointerCancel={(e) => joy(e, true)}
+        />
+        <div className="flex gap-3">
+          <button onClick={interact} className="h-16 w-16 rounded-full bg-panel-2 text-sm">Use</button>
+          <button
+            className="h-20 w-20 touch-none rounded-full bg-blood text-sm font-semibold"
+            onPointerDown={() => (touch.current.attack = true)}
+            onPointerUp={() => (touch.current.attack = false)}
+            onPointerLeave={() => (touch.current.attack = false)}
+            onPointerCancel={() => (touch.current.attack = false)}
+          >Attack</button>
+        </div>
+      </div>
+      <p className="text-xs text-muted">
+        PC: WASD or arrows to move, Space to attack, E to use. {PLACEHOLDER_NOTE}{" "}
+        <button className="underline" onClick={() => { resetSave(); stateRef.current = newState(); force((n) => n + 1); }}>Reset save</button>
+      </p>
+    </div>
+  );
+}
+
+function PanelView({ panel, s, step: st, setStep, close, commit, say }: {
+  panel: NonNullable<Panel>; s: GameState; step: number; setStep: (n: number) => void; close: () => void; commit: () => void; say: (t: string) => void;
+}) {
+  const box = "absolute inset-2 overflow-auto rounded bg-panel/95 p-3 text-sm";
+  const btn = "mt-2 block w-full rounded bg-panel-2 p-2 text-left hover:bg-line";
+  const closeBtn = <button className="mt-3 rounded bg-line px-3 py-1" onClick={close}>Close</button>;
+  const kind = panel.kind;
+  if (kind === "msg") return <div className={box}>{panel.text}<br />{closeBtn}</div>;
+
+  if (kind === "D") {
+    if (s.flags.registered) return <div className={box}><b>{SPOT_LABEL.D}</b><p className="mt-2">Registered as {s.name}.</p>{closeBtn}</div>;
+    if (s.backstoryId === null) {
+      return (
+        <div className={box}><b>{SPOT_LABEL.D}</b><p className="mt-2">Pick a backstory card.</p>
+          {BACKSTORY_CARDS.map((c) => (
+            <button key={c.id} className={btn} onClick={() => { s.backstoryId = c.id; s.player.coins += c.coins; logAction("backstory", { id: c.id }); commit(); say(`+${c.coins} starting coins`); setStep(0); }}>
+              {c.name} (+{c.coins} coins)
+            </button>
+          ))}
+          {closeBtn}
+        </div>
+      );
+    }
+    return (
+      <div className={box}><b>{SPOT_LABEL.D}</b><p className="mt-2">{FORM_QUESTION.text}</p>
+        {FORM_QUESTION.options.map((o, i) => (
+          <button key={o} className={btn} onClick={() => { s.formAnswer = i; s.flags.registered = true; logAction("registered", { answer: i }); commit(); say(MASTER_REMARK); close(); }}>{o}</button>
+        ))}
+        {closeBtn}
+      </div>
+    );
+  }
+  if (kind === "T") {
+    if (s.flags.tested) return <div className={box}><b>{SPOT_LABEL.T}</b><p className="mt-2">Test finished. [PLACEHOLDER] Result is recorded; it does not change stats yet.</p>{closeBtn}</div>;
+    const q = APTITUDE_TEST[st];
+    return (
+      <div className={box}><b>{SPOT_LABEL.T}</b> ({st + 1}/{APTITUDE_TEST.length})<p className="mt-2">{q.text}</p>
+        {q.options.map((o, i) => (
+          <button key={o} className={btn} onClick={() => {
+            s.testAnswers[st] = i;
+            if (st + 1 >= APTITUDE_TEST.length) { s.flags.tested = true; logAction("tested", { answers: s.testAnswers }); commit(); say("Aptitude test done."); close(); }
+            else setStep(st + 1);
+          }}>{o}</button>
+        ))}
+        {closeBtn}
+      </div>
+    );
+  }
+  if (kind === "P") {
+    return (
+      <div className={box}><b>{SPOT_LABEL.P}</b><p className="mt-2">Pick one. You can swap any time.</p>
+        {JUNK_WEAPONS.map((jw) => (
+          <button key={jw.id} className={btn} onClick={() => { s.flags.weaponId = jw.id; logAction("weapon", { id: jw.id }); commit(); say(`Equipped ${jw.name}`); close(); }}>
+            {jw.name} (damage {jw.damage}, range {jw.range}, speed {jw.cooldown}s){s.flags.weaponId === jw.id ? " [equipped]" : ""}
+          </button>
+        ))}
+        {closeBtn}
+      </div>
+    );
+  }
+  // quest board
+  return (
+    <div className={box}><b>{SPOT_LABEL.S}</b><p className="mt-2"><b>{TRIAL_QUEST.title}</b></p><p>{TRIAL_QUEST.text}</p>
+      <p className="mt-1">Reward: {TRIAL_QUEST.reward.coins} coins, {TRIAL_QUEST.reward.exp} EXP</p>
+      {s.flags.questDone ? <p className="mt-2">Done.</p>
+        : s.flags.questTaken ? <p className="mt-2">Taken. Go to the field (east, through the door).</p>
+        : <button className={btn} onClick={() => { s.flags.questTaken = true; logAction("quest_taken"); commit(); close(); }}>Take quest</button>}
+      {closeBtn}
+    </div>
+  );
+}
+
+function draw(ctx: CanvasRenderingContext2D, s: GameState) {
+  for (let r = 0; r < MAP_H; r++) for (let c = 0; c < MAP_W; c++) {
+    ctx.fillStyle = COLORS[GRID[r][c]] ?? "#000";
+    ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
+    ctx.strokeStyle = "rgba(0,0,0,0.15)"; ctx.strokeRect(c * TILE, r * TILE, TILE, TILE);
+    const ch = GRID[r][c];
+    if ("DTPS".includes(ch)) { ctx.fillStyle = "#fff"; ctx.font = "14px sans-serif"; ctx.fillText(ch, c * TILE + 11, r * TILE + 21); }
+  }
+  for (const m of s.monsters) {
+    ctx.fillStyle = "#c44"; ctx.fillRect(m.x - 10, m.y - 10, 20, 20);
+    ctx.fillStyle = "#400"; ctx.fillRect(m.x - 10, m.y - 16, 20, 3);
+    ctx.fillStyle = "#6c6"; ctx.fillRect(m.x - 10, m.y - 16, 20 * Math.max(0, m.hp) / MONSTER.hp, 3);
+  }
+  const p = s.player;
+  ctx.globalAlpha = p.invuln > 0 && Math.floor(p.invuln * 20) % 2 ? 0.4 : 1;
+  ctx.fillStyle = "#4ac"; ctx.fillRect(p.x - 9, p.y - 9, 18, 18);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = "#fff"; ctx.fillRect(p.x + p.facing.x * 8 - 2, p.y + p.facing.y * 8 - 2, 4, 4);
+  const w = weaponOf(s);
+  if (w && p.atkFlash > 0) {
+    ctx.strokeStyle = "#ff6"; ctx.lineWidth = 3; ctx.beginPath();
+    ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + p.facing.x * w.range, p.y + p.facing.y * w.range); ctx.stroke(); ctx.lineWidth = 1;
+  }
+}

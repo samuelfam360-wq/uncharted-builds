@@ -1,8 +1,11 @@
-# Uncharted Builds
+# Uncharted Builds (Guild Master rebuild)
 
-The old game was removed on 2026-12-09 to make room for a rebuild (see the Guild Master design doc). The full old code is kept on the `archive/pre-guild-master-rebuild` branch.
+Slice 1: a walkable start. Pixel top-down map, placeholder squares for sprites, placeholder text everywhere (see `src/game/content.ts`). Save and a player action log live in the browser (localStorage). No online part yet.
+
+The old game's code is on the `archive/pre-guild-master-rebuild` branch. Design: the Guild Master design doc.
 
 ```bash
 npm install
 npm run dev
+npm test
 ```
