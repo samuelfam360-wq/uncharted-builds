@@ -13,14 +13,42 @@ export const APTITUDE_TEST = [
   { text: "[PLACEHOLDER test question 3]", options: ["[PLACEHOLDER A]", "[PLACEHOLDER B]"] },
 ];
 
-export type Weapon = { id: string; name: string; damage: number; range: number; cooldown: number };
+export type MasteryId = "sword" | "staff" | "dagger" | "arrow" | "holy" | "strength" | "shield" | "hammer" | "gun" | "tamer";
 
-// Junk weapon pile. Real weapons come from the 10 masteries later.
-export const JUNK_WEAPONS: Weapon[] = [
-  { id: "junk1", name: "[PLACEHOLDER junk weapon 1]", damage: 2, range: 34, cooldown: 0.45 },
-  { id: "junk2", name: "[PLACEHOLDER junk weapon 2]", damage: 3, range: 28, cooldown: 0.7 },
-  { id: "junk3", name: "[PLACEHOLDER junk weapon 3]", damage: 1, range: 48, cooldown: 0.35 },
+// The 10 weapon masteries (names from Samuel).
+export const MASTERIES: { id: MasteryId; name: string }[] = [
+  { id: "sword", name: "Sword" },
+  { id: "staff", name: "Staff" },
+  { id: "dagger", name: "Dagger" },
+  { id: "arrow", name: "Arrow" },
+  { id: "holy", name: "Holy Bracelet" },
+  { id: "strength", name: "Strength Bracelet" },
+  { id: "shield", name: "Shield" },
+  { id: "hammer", name: "Hammer" },
+  { id: "gun", name: "Gun" },
+  { id: "tamer", name: "Tamer" },
 ];
+
+// Decided: mastery level 10 gives the basic title. PLACEHOLDER: level cap, xp per level, title bonus size.
+export const MASTERY_TITLE_LEVEL = 10;
+export const MASTERY_CAP = 50; // placeholder (50 is the merge level; cap itself is still an open question)
+export const masteryXpNeeded = (level: number) => 2 * level; // placeholder: hits needed for the next level
+export const TITLE_BONUS_HP = 1; // placeholder bonus for the equipped title
+
+export type Title = { id: string; name: string; mastery: MasteryId };
+export const BASIC_TITLES: Title[] = MASTERIES.map((m) => ({ id: `basic-${m.id}`, name: `[PLACEHOLDER basic title: ${m.name}]`, mastery: m.id }));
+
+export type Weapon = { id: string; name: string; mastery: MasteryId; damage: number; range: number; cooldown: number };
+
+// Junk weapon pile: one junk weapon per mastery, placeholder stats. All attack as a short line for now (ranged and magic come later).
+export const JUNK_WEAPONS: Weapon[] = MASTERIES.map((m, i) => ({
+  id: `junk-${m.id}`,
+  name: `[PLACEHOLDER junk ${m.name}]`,
+  mastery: m.id,
+  damage: 1 + (i % 3),
+  range: 30 + (i % 4) * 6,
+  cooldown: 0.35 + (i % 3) * 0.15,
+}));
 
 export const MASTER_REMARK = "[PLACEHOLDER] The Guild Master looks you over and says something about your future.";
 
