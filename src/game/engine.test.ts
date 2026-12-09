@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
+import { enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
 import { migrate } from "./save";
 import { MASTERY_TITLE_LEVEL, masteryXpNeeded } from "./content";
-import { applyDeath, blocked, newState, nearbySpot, step, TILE, spawnMonsters } from "./engine";
+import { FTILE, GROUND_TOP, MH, PH } from "./field";
+import { applyDeath, blocked, newState, nearbySpot, step, TILE } from "./engine";
 
 describe("engine", () => {
   it("walls block movement", () => {
@@ -16,8 +17,9 @@ describe("engine", () => {
     const s = newState();
     s.player.x = 5.5 * TILE; s.player.y = 7.5 * TILE;
     s.monsters = [];
-    for (let i = 0; i < 100; i++) step(s, { dx: 1, dy: 0, attack: false }, 0.05);
-    expect(s.player.x).toBeGreaterThan(10 * TILE);
+    for (let i = 0; i < 300; i++) step(s, { dx: 1, dy: 0, attack: false }, 0.05);
+    expect(s.mode).toBe("field"); // the east door leads to the side-scrolling field
+    expect(s.monsters.length).toBeGreaterThan(0);
   });
   it("death takes 1 coin first", () => {
     const s = newState(); s.player.coins = 3; s.player.exp = 7;
@@ -54,7 +56,7 @@ describe("engine", () => {
     const ev = step(s, { dx: 0, dy: 0, attack: false }, 0.016);
     expect(ev.some((e) => e.type === "player_died")).toBe(true);
     expect(s.player.hp).toBe(s.player.maxHp);
-    expect(s.monsters).toHaveLength(spawnMonsters().length);
+    expect(s.monsters).toHaveLength(0); expect(s.mode).toBe("hall");
   });
   it("finds interaction spots", () => {
     const s = newState();
@@ -203,15 +205,16 @@ describe("engine", () => {
   });
   it("killing the special monster and the exam monster completes those tasks", () => {
     const s = newState(); s.weaponSlots[0] = "junk-sword";
+    enterField(s);
     startQuest(s, "special");
     expect(s.monsters.some((m) => m.kind === "special")).toBe(true);
-    s.player.x = 12 * TILE; s.player.y = 4.5 * TILE; s.player.facing = { x: 1, y: 0 };
-    s.monsters = [{ x: 12 * TILE + 15, y: 4.5 * TILE, hp: 1, kind: "special", hitCd: 99 }];
+    s.player.x = 12 * TILE; s.player.y = GROUND_TOP - PH; s.player.facing = { x: 1, y: 0 };
+    s.monsters = [{ x: 12 * TILE + 15, y: GROUND_TOP - MH, hp: 1, kind: "special", hitCd: 99 }];
     step(s, { dx: 0, dy: 0, attack: true }, 0.4);
     expect(s.rankProgress.special).toBe(true); expect(s.active).toBeNull();
     startQuest(s, "exam");
     expect(s.monsters.some((m) => m.kind === "exam")).toBe(true);
-    s.monsters = [{ x: 12 * TILE + 15, y: 4.5 * TILE, hp: 1, kind: "exam", hitCd: 99 }];
+    s.monsters = [{ x: 12 * TILE + 15, y: GROUND_TOP - MH, hp: 1, kind: "exam", hitCd: 99 }];
     s.player.cds = [0, 0, 0, 0];
     step(s, { dx: 0, dy: 0, attack: true }, 0.4);
     expect(s.rankProgress.exam).toBe(true);
@@ -232,21 +235,23 @@ describe("engine", () => {
     expect(rankUpReady(s)).toBe(false);
     expect(startQuest(s, "rank")).toBe(false);
   });
-  it("zones are gated by rank and travel moves the player and spawns that zone's monsters", () => {
+  it("fields are gated by rank and travel picks the next field to enter", () => {
     const s = newState();
     expect(canEnterZone(s, 1)).toBe(false);
     expect(travel(s, 1)).toHaveLength(0);
     s.rank = 2; // D
     expect(canEnterZone(s, 1)).toBe(true); expect(canEnterZone(s, 2)).toBe(false);
     expect(travel(s, 1)[0]).toMatchObject({ type: "zone_changed", zone: 1 });
-    expect(s.zone).toBe(1); expect(s.monsters).toHaveLength(2);
-    expect(blocked(5, 5, 1)).toBe(true);
+    expect(s.zone).toBe(1); expect(s.mode).toBe("hall");
+    enterField(s);
+    expect(s.monsters).toHaveLength(2); // zone 2 field has 2 monsters
+    expect(travel(s, 0)).toHaveLength(0); // cannot pick a field from inside a field
   });
   it("death sends you back to the first zone", () => {
-    const s = newState(); s.rank = 2; travel(s, 1); s.player.hp = 1;
+    const s = newState(); s.rank = 2; travel(s, 1); enterField(s); s.player.hp = 1;
     s.monsters = [{ x: s.player.x + 5, y: s.player.y, hp: 6, kind: "normal", hitCd: 0 }];
     step(s, { dx: 0, dy: 0, attack: false }, 0.016);
-    expect(s.zone).toBe(0);
+    expect(s.zone).toBe(0); expect(s.mode).toBe("hall");
   });
   it("old saves get rank, zone and monster kinds", () => {
     const old = { ...newState(), version: 2 } as Record<string, unknown>;
@@ -254,7 +259,7 @@ describe("engine", () => {
     (old.monsters as { kind?: string }[]).forEach((m) => delete m.kind);
     const s = migrate(old);
     expect(s.rank).toBe(0); expect(s.zone).toBe(0); expect(s.sealed).toBe(false);
-    expect(s.monsters[0].kind).toBe("normal");
+    expect(s.mode).toBe("hall"); expect(s.monsters).toHaveLength(0); // old top-down monsters are dropped
   });
 
   it("hiring opens only after the master is sealed and costs guild funds, not coins", () => {
@@ -349,5 +354,55 @@ describe("engine", () => {
     expect(canFreeMaster(m)).toBe(false);
     m.allies.forEach((a) => (a.rank = 8));
     expect(canFreeMaster(m)).toBe(true);
+  });
+
+  it("field: gravity lands the player on the ground and jumping reaches a platform two tiles up", () => {
+    const s = newState(); s.weaponSlots[0] = "junk-sword";
+    enterField(s); s.monsters = [];
+    s.player.x = 8.5 * FTILE; s.player.y = 5 * FTILE; s.player.vy = 0; s.player.onGround = false;
+    for (let i = 0; i < 60; i++) step(s, { dx: 0, dy: 0, attack: false }, 1 / 30);
+    expect(s.player.y + PH).toBeCloseTo(11 * FTILE, 0); expect(s.player.onGround).toBe(true);
+    s.player.x = 3.5 * FTILE; s.player.y = GROUND_TOP - PH; s.player.onGround = true;
+    for (let i = 0; i < 40; i++) step(s, { dx: 0, dy: 0, attack: false, jump: i === 0 }, 1 / 30);
+    expect(s.player.y + PH).toBeCloseTo(GROUND_TOP, 0);
+    s.player.x = 8.5 * FTILE; s.player.y = GROUND_TOP - PH; s.player.onGround = true;
+    for (let i = 0; i < 60; i++) step(s, { dx: 0, dy: 0, attack: false, jump: i === 0 }, 1 / 30);
+    expect(s.player.y + PH).toBeCloseTo(11 * FTILE, 0);
+  });
+  it("field: a platform 4 tiles up is too high for one jump", () => {
+    const s = newState(); enterField(s); s.monsters = [];
+    s.player.x = 17 * FTILE; s.player.y = GROUND_TOP - PH; s.player.onGround = true;
+    for (let i = 0; i < 60; i++) step(s, { dx: 0, dy: 0, attack: false, jump: i === 0 }, 1 / 30);
+    expect(s.player.y + PH).toBeCloseTo(GROUND_TOP, 0);
+  });
+  it("field: attacks only hit monsters in front, and there is no double jump", () => {
+    const s = newState(); s.weaponSlots[0] = "junk-sword"; enterField(s);
+    const y = GROUND_TOP - MH;
+    s.player.x = 20 * FTILE; s.player.y = GROUND_TOP - PH; s.player.onGround = true; s.player.facing = { x: 1, y: 0 };
+    s.monsters = [{ x: s.player.x + 25, y, hp: 50, kind: "normal", hitCd: 99, dir: 1 }, { x: s.player.x - 25, y, hp: 50, kind: "normal", hitCd: 99, dir: 1 }];
+    step(s, { dx: 0, dy: 0, attack: true }, 0.016);
+    expect(s.monsters[0].hp).toBeLessThan(50); expect(s.monsters[1].hp).toBe(50);
+    s.player.onGround = false; s.player.vy = 0;
+    const y0 = s.player.y; step(s, { dx: 0, dy: 0, attack: false, jump: true }, 0.016);
+    expect(s.player.y).toBeGreaterThanOrEqual(y0 - 0.01);
+  });
+  it("field: monsters stay on their platform", () => {
+    const s = newState(); enterField(s);
+    s.player.x = 35 * FTILE;
+    s.monsters = [{ x: 24.5 * FTILE, y: 11 * FTILE - MH, hp: 6, kind: "normal", hitCd: 0, dir: 1 }];
+    for (let i = 0; i < 600; i++) { step(s, { dx: 0, dy: 0, attack: false }, 1 / 30); s.player.invuln = 1; }
+    const m = s.monsters[0];
+    expect(m.y).toBe(11 * FTILE - MH);
+    expect(m.x).toBeGreaterThan(23 * FTILE); expect(m.x).toBeLessThan(31.5 * FTILE);
+  });
+  it("field: walking off the left edge returns to the hall; field saves load as field saves", () => {
+    const s = newState(); enterField(s);
+    s.player.x = 12; s.monsters = [];
+    for (let i = 0; i < 30; i++) step(s, { dx: -1, dy: 0, attack: false }, 1 / 30);
+    expect(s.mode).toBe("hall"); expect(s.monsters).toHaveLength(0);
+    const f = newState(); enterField(f);
+    const m = migrate(JSON.parse(JSON.stringify(f)));
+    expect(m.mode).toBe("field"); expect(m.monsters.length).toBeGreaterThan(0);
+    leaveField(f); expect(f.mode).toBe("hall");
   });
 });

@@ -49,7 +49,8 @@ export function migrate(raw: unknown): GameState {
   out.won = s.won ?? false;
   out.allies = s.allies ?? [];
   if (out.sealed) initAllies(out); // old sealed saves get their allies at the seal rank
-  out.monsters = (s.monsters ?? base.monsters).map((m) => ({ ...m, kind: m.kind ?? "normal", maxHp: m.maxHp ?? Math.max(m.hp, 1) }));
+  out.mode = s.mode === "field" ? "field" : "hall";
+  out.monsters = (out.mode === "field" ? s.monsters ?? [] : []).map((m) => ({ ...m, kind: m.kind ?? "normal", maxHp: m.maxHp ?? Math.max(m.hp, 1) }));
   out.player.cds = [0, 0, 0, 0];
   out.player.flashRange = 0;
   delete (out.player as { atkCd?: unknown }).atkCd;

@@ -23,6 +23,9 @@ export function drawTile(ctx: Ctx, ch: string, c: number, r: number, T: number, 
   px(ctx, "#6a5238", x, y, T, T);
   px(ctx, "#5a4430", x, y + 15, T, 2); px(ctx, "#5a4430", x + (h % 2 ? 10 : 22), y, 2, 15); px(ctx, "#5a4430", x + (h % 2 ? 22 : 10), y + 17, 2, 15);
   if (ch === "+") { px(ctx, "#7a5c2e", x, y, T, T); px(ctx, "#5a4020", x + 4, y + 2, 4, 28); px(ctx, "#5a4020", x + 24, y + 2, 4, 28); } // doorway
+  if (ch === "E") { // door to the field
+    px(ctx, "#3a3f4b", x, y, T, T); px(ctx, "#6a4420", x + 6, y + 2, 22, 28); px(ctx, "#8a5a2a", x + 9, y + 5, 16, 24); px(ctx, "#ffd84a", x + 21, y + 17, 3, 3); px(ctx, "#6ac84a", x + 12, y + 8, 6, 4);
+  }
   if (ch === "D") { // registration desk
     px(ctx, "#8a5a2a", x + 2, y + 8, 28, 18); px(ctx, "#a8743a", x + 2, y + 8, 28, 4); px(ctx, "#fff", x + 8, y + 12, 8, 6); px(ctx, "#3a2a18", x + 2, y + 26, 28, 2);
   } else if (ch === "T") { // aptitude test: crystal ball on a stand
@@ -61,4 +64,50 @@ export function drawMonster(ctx: Ctx, x: number, y: number, kind: string, t: num
   px(ctx, "#fff", x - 6, y - 4 + bob, 4, 4); px(ctx, "#fff", x + 2, y - 4 + bob, 4, 4);
   px(ctx, "#111", x - 5, y - 3 + bob, 2, 2); px(ctx, "#111", x + 3, y - 3 + bob, 2, 2);
   if (kind !== "normal") { px(ctx, "#ffe14a", x - 6, y - 15 + bob - big, 12, 3); px(ctx, "#ffe14a", x - 6, y - 18 + bob - big, 3, 3); px(ctx, "#ffe14a", x + 3, y - 18 + bob - big, 3, 3); } // little crown
+}
+
+// ---- side-scrolling field art (placeholder pixel look) ----
+const SKY: [string, string][] = [["#6ab8e8", "#cfeeff"], ["#2a2448", "#5a4a7a"], ["#1a1a30", "#3a2a4a"]];
+export function drawFieldBackdrop(ctx: Ctx, zone: number, camX: number, w: number, h: number) {
+  const [top, bot] = SKY[zone] ?? SKY[0];
+  const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, top); g.addColorStop(1, bot);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  // far hills scroll slower than the camera (parallax)
+  const hill = zone === 0 ? "#7ac27a" : zone === 1 ? "#3a3a68" : "#2a2a48";
+  ctx.fillStyle = hill;
+  for (let i = -1; i < 8; i++) {
+    const bx = i * 130 - ((camX * 0.3) % 130);
+    ctx.fillRect(bx, h - 190 - ((i * 37) % 3) * 22, 130, 190);
+    ctx.fillRect(bx + 20, h - 205 - ((i * 37) % 3) * 22, 90, 16);
+  }
+  const hill2 = zone === 0 ? "#5aa85a" : zone === 1 ? "#2a2a52" : "#1e1e3a";
+  ctx.fillStyle = hill2;
+  for (let i = -1; i < 6; i++) {
+    const bx = i * 170 - ((camX * 0.55) % 170);
+    ctx.fillRect(bx, h - 140 - ((i * 53) % 2) * 20, 170, 140);
+    ctx.fillRect(bx + 30, h - 154 - ((i * 53) % 2) * 20, 110, 14);
+  }
+}
+
+export function drawFieldTile(ctx: Ctx, ch: string, x: number, y: number, T: number, c: number, r: number, above: string, zone: number) {
+  const h = hash(c, r);
+  if (ch === "#") {
+    const dirt = zone === 0 ? "#7a5a3a" : zone === 1 ? "#4a4a5e" : "#3a3048";
+    const grass = zone === 0 ? "#3a9a45" : zone === 1 ? "#5a7a8a" : "#6a3a7a";
+    px(ctx, dirt, x, y, T, T);
+    px(ctx, "rgba(0,0,0,0.18)", x + (h % 20), y + ((h >> 5) % 22) + 6, 5, 4);
+    px(ctx, "rgba(255,255,255,0.08)", x + ((h >> 9) % 22), y + ((h >> 3) % 20) + 8, 4, 3);
+    if (above !== "#") { px(ctx, grass, x, y, T, 8); px(ctx, "rgba(255,255,255,0.18)", x, y, T, 2); px(ctx, grass, x + (h % 24), y + 8, 4, 5); }
+  } else if (ch === "-") {
+    px(ctx, "#8a5a2a", x, y, T, 10);
+    px(ctx, "#b07a3a", x, y, T, 3);
+    px(ctx, "#5a3a1a", x + 4, y + 10, 3, 6); px(ctx, "#5a3a1a", x + T - 7, y + 10, 3, 6);
+    px(ctx, "#6a4420", x + 15, y + 3, 2, 7);
+  }
+}
+
+// Door back to the guild at the left edge of every field.
+export function drawGuildDoor(ctx: Ctx, groundTop: number) {
+  px(ctx, "#3a3f4b", 0, groundTop - 72, 22, 72);
+  px(ctx, "#6a4420", 4, groundTop - 64, 14, 64); px(ctx, "#8a5a2a", 6, groundTop - 60, 10, 58); px(ctx, "#ffd84a", 13, groundTop - 32, 2, 3);
 }
