@@ -1,4 +1,4 @@
-import { EXAM_DAMAGE, EXAM_HP_MULT, RANKS, RANK_QUEST, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SKILL_UNLOCK_MASTERY, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
+import { HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, RANK_QUEST, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SKILL_UNLOCK_MASTERY, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
 
 export const TILE = 32;
 export const MAP_W = 20;
@@ -7,7 +7,7 @@ export const MAP_H = 15;
 // # wall, . floor, g grass, D registration desk, T aptitude test, P junk weapon pile, S quest board spot, G zone gate
 const ROWS = [
   "####################",
-  "#......#...........#",
+  "#....M.#...........#",
   "#.D....#...........#",
   "#......#...gggggg..#",
   "#..T...#..gggggggg.#",
@@ -18,7 +18,7 @@ const ROWS = [
   "#..S...#..gggggggg.#",
   "#......#...gggggg..#",
   "#......#...........#",
-  "#......#.........G.#",
+  "#....H.#.........G.#",
   "#......#...........#",
   "####################",
 ];
@@ -63,13 +63,15 @@ const ZONE_ROWS: string[][] = [
 export const GRIDS = ZONE_ROWS.map((rows) => rows.map((r) => r.padEnd(MAP_W, "#").slice(0, MAP_W)));
 export const GRID = GRIDS[0];
 
-export type Spot = "D" | "T" | "P" | "S" | "G";
+export type Spot = "D" | "T" | "P" | "S" | "G" | "H" | "M";
 export const SPOT_LABEL: Record<Spot, string> = {
   D: "Registration desk",
   T: "Aptitude test",
   P: "Junk weapon pile",
   S: "Quest board",
   G: "Zone gate",
+  H: "Hiring board",
+  M: "Sealed door",
 };
 
 export type MonsterKind = "normal" | "special" | "exam";
@@ -102,6 +104,7 @@ export type GameState = {
   rankProgress: RankProgress;
   active: ActiveQuest | null;
   sealed: boolean;
+  staff: string[];
   zone: number;
   player: Player;
   monsters: Monster[];
@@ -122,7 +125,8 @@ export type GameEvent =
   | { type: "exam_passed" }
   | { type: "rank_up"; rank: string }
   | { type: "master_sealed" }
-  | { type: "zone_changed"; zone: number };
+  | { type: "zone_changed"; zone: number }
+  | { type: "staff_hired"; id: string };
 
 export const START = { x: 3.5 * TILE, y: 11 * TILE };
 
@@ -145,6 +149,7 @@ export function newState(name = "Adventurer"): GameState {
     rankProgress: { quests: 0, special: false, exam: false },
     active: null,
     sealed: false,
+    staff: [],
     zone: 0,
     player: { x: START.x, y: START.y, hp: 10, maxHp: 10, coins: 0, exp: 0, level: 1, facing: { x: 0, y: 1 }, cds: [0, 0, 0, 0], atkFlash: 0, flashRange: 0, invuln: 0 },
     monsters: spawnMonsters(0, null),
@@ -204,20 +209,21 @@ export function tileAt(px: number, py: number, zone = 0): string {
   return (GRIDS[zone] ?? GRIDS[0])[r][c];
 }
 
-const SOLID = new Set(["#", "D", "T", "P", "S", "G"]);
+const SOLID = new Set(["#", "D", "T", "P", "S", "G", "H", "M"]);
 const R = 9; // player half-size
 export function blocked(x: number, y: number, zone = 0): boolean {
   for (const [ox, oy] of [[-R, -R], [R, -R], [-R, R], [R, R]]) if (SOLID.has(tileAt(x + ox, y + oy, zone))) return true;
   return false;
 }
 
-export function nearbySpot(p: { x: number; y: number }, zone = 0): Spot | null {
+// The sealed door only counts once the master is sealed.
+export function nearbySpot(p: { x: number; y: number }, zone = 0, sealed = false): Spot | null {
   const c = Math.floor(p.x / TILE), r = Math.floor(p.y / TILE);
   for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
     const rr = r + dr, cc = c + dc;
     if (rr < 0 || cc < 0 || rr >= MAP_H || cc >= MAP_W) continue;
     const ch = (GRIDS[zone] ?? GRIDS[0])[rr][cc];
-    if (ch === "D" || ch === "T" || ch === "P" || ch === "S" || ch === "G") return ch;
+    if (ch === "M" ? sealed : "DTPSGH".includes(ch)) return ch as Spot;
   }
   return null;
 }
@@ -458,6 +464,26 @@ export function rankUp(s: GameState): GameEvent[] {
   const ev: GameEvent[] = [{ type: "rank_up", rank: RANKS[s.rank] }];
   if (RANKS[s.rank] === SEAL_RANK && !s.sealed) { s.sealed = true; ev.push({ type: "master_sealed" }); }
   return ev;
+}
+
+// ---- guild rebuild ----
+// Hiring opens after the attack (the master is sealed). Placeholder: staff are paid from the player's coins (guild funds vs player coins is still an open question).
+export function canHire(s: GameState, id: string): boolean {
+  const st = STAFF.find((x) => x.id === id);
+  return !!st && s.sealed && !s.staff.includes(id) && s.player.coins >= st.cost;
+}
+export function hireStaff(s: GameState, id: string): GameEvent[] {
+  if (!canHire(s, id)) return [];
+  s.player.coins -= STAFF.find((x) => x.id === id)!.cost;
+  s.staff.push(id);
+  return [{ type: "staff_hired", id }];
+}
+export const guildProgress = (s: GameState) => s.staff.length / STAFF.length;
+// Placeholder healer effect: free full heal.
+export function healAtGuild(s: GameState): boolean {
+  if (!s.staff.includes(HEALER_ID)) return false;
+  s.player.hp = s.player.maxHp;
+  return true;
 }
 
 // ---- zones ----

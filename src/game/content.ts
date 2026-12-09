@@ -119,3 +119,16 @@ export const ZONES: { id: number; name: string; minRank: string; hpMult: number;
   { id: 1, name: "[PLACEHOLDER zone 2]", minRank: "D", hpMult: 2, monsters: 2 },
   { id: 2, name: "[PLACEHOLDER zone 3]", minRank: "B", hpMult: 4, monsters: 3 },
 ];
+
+// ---- Slice 5 (guild rebuild) ----
+
+// Decided: after the attack you rebuild the guild by hiring staff. Samuel named these roles and said "etc".
+// The role list is his (partial); the name text, costs and effects are PLACEHOLDERS.
+export const STAFF: { id: string; role: string; name: string; cost: number }[] = ["Front desk", "Quest board manager", "Accountant", "Healer", "Cook", "Pet keeper"].map((role, i) => ({
+  id: role.toLowerCase().replace(/ /g, "-"),
+  role,
+  name: `[PLACEHOLDER staff: ${role}]`,
+  cost: 5 * (i + 1),
+}));
+export const HEALER_ID = "healer"; // placeholder effect: free full heal at the registration desk
+export const SEALED_DOOR_TEXT = "[PLACEHOLDER] The sealed door of the Guild Master. Something glows inside.";
