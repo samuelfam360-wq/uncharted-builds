@@ -1,86 +1,51 @@
+import { FIELD_PX_W, FIELD_START, FIELD_SPEED, FTILE, GRAVITY, GROUND_TOP, JUMP_V, MAX_FALL, MH, MW, PH, PW, SPAWN_COLS, SPECIAL_COL, isFloor, tileAtPx } from "./field";
 import { ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, RANK_QUEST, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SKILL_UNLOCK_MASTERY, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
 
 export const TILE = 32;
 export const MAP_W = 20;
 export const MAP_H = 15;
 
-// # wall, . floor, g grass, D registration desk, T aptitude test, P junk weapon pile, S quest board spot, G zone gate
+// Guild hall (top-down). # wall, . floor, D desk, T test, P junk pile, S quest board, G zone gate, H hiring board, M sealed door, E door to the field (side-scrolling).
 const ROWS = [
   "####################",
-  "#....M.#...........#",
-  "#.D....#...........#",
-  "#......#...gggggg..#",
-  "#..T...#..gggggggg.#",
-  "#......#...gggggg..#",
-  "#.....P#...........#",
-  "#......+...........#",
-  "#......#...gggggg..#",
-  "#..S...#..gggggggg.#",
-  "#......#...gggggg..#",
-  "#......#...........#",
-  "#....H.#.........G.#",
-  "#......#...........#",
+  "#....M.............#",
+  "#.D................#",
+  "#..................#",
+  "#..T...............#",
+  "#..................#",
+  "#.....P............#",
+  "#..................E",
+  "#..................#",
+  "#..S...............#",
+  "#..................#",
+  "#..................#",
+  "#....H...........G.#",
+  "#..................#",
   "####################",
 ];
-// Extra zones: open fields with a return gate. PLACEHOLDER layouts.
-const ZONE_ROWS: string[][] = [
-  ROWS,
-  [
-    "####################",
-    "#..................#",
-    "#...ggggg....ggg...#",
-    "#...ggggg....ggg...#",
-    "#..................#",
-    "#......gggggg......#",
-    "#......gggggg......#",
-    "#..................#",
-    "#..ggg.........ggg.#",
-    "#..ggg.........ggg.#",
-    "#..................#",
-    "#..................#",
-    "#.G................#",
-    "#..................#",
-    "####################",
-  ],
-  [
-    "####################",
-    "#..gg..gg..gg..gg..#",
-    "#..................#",
-    "#.gggg..gggg..gggg.#",
-    "#.gggg..gggg..gggg.#",
-    "#..................#",
-    "#..gg..gg..gg..gg..#",
-    "#..................#",
-    "#.gggg..gggg..gggg.#",
-    "#.gggg..gggg..gggg.#",
-    "#..................#",
-    "#..gg..gg..gg..gg..#",
-    "#.G................#",
-    "#..................#",
-    "####################",
-  ],
-];
-export const GRIDS = ZONE_ROWS.map((rows) => rows.map((r) => r.padEnd(MAP_W, "#").slice(0, MAP_W)));
+export const GRIDS = [ROWS.map((r) => r.padEnd(MAP_W, "#").slice(0, MAP_W))];
 export const GRID = GRIDS[0];
 
 export type Spot = "D" | "T" | "P" | "S" | "G" | "H" | "M";
+export type Mode = "hall" | "field";
 export const SPOT_LABEL: Record<Spot, string> = {
   D: "Registration desk",
   T: "Aptitude test",
   P: "Junk weapon pile",
   S: "Quest board",
-  G: "Zone gate",
+  G: "Field gate",
   H: "Hiring board",
   M: "Sealed door",
 };
 
 export type MonsterKind = "normal" | "special" | "exam";
-export type Monster = { x: number; y: number; hp: number; maxHp?: number; kind?: MonsterKind; hitCd: number };
+export type Monster = { x: number; y: number; hp: number; maxHp?: number; kind?: MonsterKind; hitCd: number; dir?: number };
 export type ActiveQuest = { type: "rank"; kills: number } | { type: "special" } | { type: "exam" };
 export type RankProgress = { quests: number; special: boolean; exam: boolean };
 export type Player = {
   x: number; y: number; hp: number; maxHp: number;
   coins: number; exp: number; level: number;
+  vy?: number; onGround?: boolean;
   facing: { x: number; y: number }; cds: number[]; atkFlash: number; flashRange: number; invuln: number;
 };
 export type Mastery = { level: number; xp: number };
@@ -110,6 +75,7 @@ export type GameState = {
   won: boolean;
   tips: string[];
   zone: number;
+  mode: Mode;
   player: Player;
   monsters: Monster[];
 };
@@ -163,8 +129,9 @@ export function newState(name = "Adventurer"): GameState {
     won: false,
     tips: [],
     zone: 0,
+    mode: "hall",
     player: { x: START.x, y: START.y, hp: 10, maxHp: 10, coins: 0, exp: 0, level: 1, facing: { x: 0, y: 1 }, cds: [0, 0, 0, 0], atkFlash: 0, flashRange: 0, invuln: 0 },
-    monsters: spawnMonsters(0, null),
+    monsters: [],
   };
 }
 
@@ -204,14 +171,14 @@ export function equipTitle(s: GameState, id: string | null): boolean {
   return true;
 }
 
-// Monsters for a zone. An active special or exam quest adds its monster to the first zone's field.
+// Monsters for a field. An active special or exam quest adds its monster to the first zone's field.
 export function spawnMonsters(zone = 0, active: ActiveQuest | null = null): Monster[] {
   const z = ZONES[zone] ?? ZONES[0];
   const hp = MONSTER.hp * z.hpMult;
-  const out: Monster[] = [];
-  for (let i = 0; i < z.monsters; i++) out.push({ x: (14 + (i % 3)) * TILE, y: (3.5 + i * 2.5) * TILE, hp, maxHp: hp, kind: "normal", hitCd: 0 });
-  if (zone === 0 && active?.type === "special") out.push({ x: 17 * TILE, y: 6.5 * TILE, hp: MONSTER.hp * SPECIAL_HP_MULT, maxHp: MONSTER.hp * SPECIAL_HP_MULT, kind: "special", hitCd: 0 });
-  if (zone === 0 && active?.type === "exam") out.push({ x: 17 * TILE, y: 6.5 * TILE, hp: MONSTER.hp * EXAM_HP_MULT, maxHp: MONSTER.hp * EXAM_HP_MULT, kind: "exam", hitCd: 0 });
+  const cols = SPAWN_COLS[zone] ?? SPAWN_COLS[0];
+  const out: Monster[] = cols.slice(0, z.monsters).map((c) => ({ x: c * FTILE + 16, y: GROUND_TOP - MH, hp, maxHp: hp, kind: "normal" as MonsterKind, hitCd: 0, dir: -1 }));
+  if (zone === 0 && active?.type === "special") out.push({ x: SPECIAL_COL * FTILE, y: GROUND_TOP - MH, hp: MONSTER.hp * SPECIAL_HP_MULT, maxHp: MONSTER.hp * SPECIAL_HP_MULT, kind: "special", hitCd: 0, dir: -1 });
+  if (zone === 0 && active?.type === "exam") out.push({ x: SPECIAL_COL * FTILE, y: GROUND_TOP - MH, hp: MONSTER.hp * EXAM_HP_MULT, maxHp: MONSTER.hp * EXAM_HP_MULT, kind: "exam", hitCd: 0, dir: -1 });
   return out;
 }
 
@@ -353,21 +320,22 @@ export function titleName(id: string): string {
   return BASIC_TITLES.find((t) => t.id === id)?.name ?? id;
 }
 
-export type Input = { dx: number; dy: number; attack: boolean };
+export type Input = { dx: number; dy: number; attack: boolean; jump?: boolean };
 const SPEED = 90;
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export function expNeeded(level: number): number { return 10 * level; }
 
-// Level loss on death is NOT built yet (rule still open).
+// Level loss on death is NOT built yet (rule still open). Death sends you back to the guild hall.
 export function applyDeath(s: GameState): "coin" | "exp" | "nothing" {
+  const p0 = s.player;
   let lost: "coin" | "exp" | "nothing" = "nothing";
   if (s.player.coins > 0) { s.player.coins -= 1; lost = "coin"; }
   else if (s.player.exp > 0) { s.player.exp = Math.max(0, s.player.exp - 5); lost = "exp"; }
   s.player.hp = s.player.maxHp;
   s.player.x = START.x; s.player.y = START.y;
-  s.zone = 0;
-  s.monsters = spawnMonsters(0, s.active);
+  s.zone = 0; s.mode = "hall"; s.monsters = [];
+  p0.vy = 0;
   return lost;
 }
 
@@ -376,6 +344,7 @@ export function step(s: GameState, input: Input, dt: number): GameEvent[] {
   const p = s.player;
   p.atkFlash = Math.max(0, p.atkFlash - dt);
   p.invuln = Math.max(0, p.invuln - dt);
+  if (s.mode === "field") { stepField(s, input, dt, ev); return ev; }
 
   let { dx, dy } = input;
   const len = Math.hypot(dx, dy);
@@ -416,6 +385,14 @@ export function step(s: GameState, input: Input, dt: number): GameEvent[] {
     }
   }
 
+  if (tileAt(p.x, p.y) === "E") { enterField(s, ev); return ev; }
+  settle(s, ev);
+  return ev;
+}
+
+// Kill rewards and quests, then death. Shared by the hall and the field.
+function settle(s: GameState, ev: GameEvent[]) {
+  const p = s.player;
   const dead = s.monsters.filter((m) => m.hp <= 0);
   if (dead.length) {
     s.monsters = s.monsters.filter((m) => m.hp > 0);
@@ -433,7 +410,86 @@ export function step(s: GameState, input: Input, dt: number): GameEvent[] {
   }
 
   if (p.hp <= 0) ev.push({ type: "player_died", lost: applyDeath(s) });
-  return ev;
+}
+
+// ---- side-scrolling field ----
+export function enterField(s: GameState, ev: GameEvent[] = []) {
+  s.mode = "field";
+  s.player.x = FIELD_START.x; s.player.y = FIELD_START.y; s.player.vy = 0; s.player.onGround = true;
+  s.monsters = spawnMonsters(s.zone, s.active);
+  ev.push({ type: "zone_changed", zone: s.zone });
+}
+export function leaveField(s: GameState) {
+  s.mode = "hall";
+  s.player.x = 17.5 * TILE; s.player.y = 7.5 * TILE; s.player.vy = 0;
+  s.monsters = [];
+}
+const floorUnder = (zone: number, x: number, y: number) => isFloor(tileAtPx(zone, x - PW + 1, y)) || isFloor(tileAtPx(zone, x + PW - 1, y));
+
+function stepField(s: GameState, input: Input, dt: number, ev: GameEvent[]) {
+  const p = s.player, z = s.zone;
+  const dx = Math.max(-1, Math.min(1, input.dx));
+  if (Math.abs(dx) > 0.05) p.facing = { x: Math.sign(dx), y: 0 };
+  else if (p.facing.x === 0) p.facing = { x: 1, y: 0 };
+  p.facing.y = 0;
+  const nx = Math.min(FIELD_PX_W - PW, p.x + dx * FIELD_SPEED * dt);
+  if (tileAtPx(z, nx + Math.sign(dx) * PW, p.y) !== "#") p.x = nx;
+  if (p.x < PW) { leaveField(s); return; }
+
+  if (input.jump && p.onGround) { p.vy = -JUMP_V; p.onGround = false; }
+  p.vy = Math.min(MAX_FALL, (p.vy ?? 0) + GRAVITY * dt);
+  const ny = p.y + p.vy * dt;
+  p.onGround = false;
+  if (p.vy >= 0) {
+    const feetOld = p.y + PH, feetNew = ny + PH;
+    let landed = false;
+    for (let r = Math.floor(feetOld / FTILE); r <= Math.floor(feetNew / FTILE); r++) {
+      const top = r * FTILE;
+      if (top < feetOld - 0.01 || top > feetNew + 0.01) continue;
+      if (floorUnder(z, p.x, top + 1)) { p.y = top - PH; p.vy = 0; p.onGround = true; landed = true; break; }
+    }
+    if (!landed) p.y = ny;
+  } else {
+    const headRow = Math.floor((ny - PH) / FTILE);
+    if (tileAtPx(z, p.x - PW + 1, ny - PH) === "#" || tileAtPx(z, p.x + PW - 1, ny - PH) === "#") { p.y = (headRow + 1) * FTILE + PH; p.vy = 0; }
+    else p.y = ny;
+  }
+
+  for (const id of Object.keys(s.skillCds)) s.skillCds[id] = Math.max(0, s.skillCds[id] - dt);
+  for (let i = 0; i < p.cds.length; i++) p.cds[i] = Math.max(0, p.cds[i] - dt);
+  if (input.attack) {
+    for (const { slot, weapon: w } of equippedWeapons(s)) {
+      if (p.cds[slot] > 0) continue;
+      p.cds[slot] = w.cooldown; p.atkFlash = 0.12; p.flashRange = w.range;
+      for (const m of s.monsters) {
+        const ahead = (m.x - p.x) * p.facing.x;
+        if (ahead >= -12 && ahead <= w.range + MW && Math.abs(m.y - p.y) < 26) { m.hp -= w.damage; gainMastery(s, w.mastery, 1, ev); }
+      }
+    }
+  }
+
+  for (const m of s.monsters) {
+    m.hitCd = Math.max(0, m.hitCd - dt);
+    if (m.hp <= 0) continue;
+    const dxp = p.x - m.x, dyp = p.y - m.y;
+    const chase = Math.abs(dxp) < 200 && Math.abs(dyp) < 50;
+    m.dir = m.dir ?? -1;
+    if (chase && Math.abs(dxp) > 6) m.dir = Math.sign(dxp);
+    if (!(chase && Math.abs(dxp) <= 6)) {
+      const speed = chase ? MONSTER.speed : MONSTER.speed * 0.5;
+      const mx = m.x + m.dir * speed * dt;
+      const edge = mx + m.dir * MW;
+      const groundAhead = isFloor(tileAtPx(z, edge, m.y + MH + 2));
+      const wall = tileAtPx(z, edge, m.y) === "#";
+      if (groundAhead && !wall) m.x = mx; else if (!chase) m.dir = -m.dir;
+    }
+    if (m.hitCd === 0 && p.invuln === 0 && Math.abs(dxp) < PW + MW - 2 && Math.abs(dyp) < PH + MH - 4) {
+      const dmg = m.kind === "exam" ? EXAM_DAMAGE : MONSTER.damage;
+      m.hitCd = 0.8; p.invuln = 0.6; p.hp -= dmg;
+      ev.push({ type: "player_hit", amount: dmg });
+    }
+  }
+  settle(s, ev);
 }
 
 // ---- ranks ----
@@ -460,7 +516,7 @@ export function startQuest(s: GameState, type: "rank" | "special" | "exam"): boo
   if (type === "exam" && s.rankProgress.exam) return false;
   s.active = type === "rank" ? { type: "rank", kills: 0 } : { type };
   addTip(s, type);
-  if (type !== "rank") s.monsters = s.zone === 0 ? spawnMonsters(0, s.active) : s.monsters;
+  if (type !== "rank" && s.mode === "field" && s.zone === 0) s.monsters = spawnMonsters(0, s.active);
   return true;
 }
 export function cancelQuest(s: GameState) { s.active = null; }
@@ -559,12 +615,10 @@ export function canEnterZone(s: GameState, zone: number): boolean {
   const z = ZONES[zone];
   return !!z && s.rank >= RANKS.indexOf(z.minRank);
 }
-const ZONE_ARRIVAL = { x: 3.5 * TILE, y: 11 * TILE };
+// Pick which field you enter next (from the guild hall). The east door leads there.
 export function travel(s: GameState, zone: number): GameEvent[] {
-  if (!canEnterZone(s, zone) || zone === s.zone) return [];
+  if (s.mode !== "hall" || !canEnterZone(s, zone) || zone === s.zone) return [];
   s.zone = zone;
-  s.player.x = ZONE_ARRIVAL.x; s.player.y = ZONE_ARRIVAL.y;
-  s.monsters = spawnMonsters(zone, s.active);
   return [{ type: "zone_changed", zone }];
 }
 
@@ -579,5 +633,5 @@ function gain(s: GameState, exp: number, coins: number, ev: GameEvent[]) {
 
 // Monster respawn so the field is never empty after the first kill.
 export function respawnIfEmpty(s: GameState) {
-  if (s.monsters.length === 0) s.monsters = spawnMonsters(s.zone, s.active);
+  if (s.mode === "field" && s.monsters.length === 0) s.monsters = spawnMonsters(s.zone, s.active);
 }

@@ -8,7 +8,8 @@ import {
 } from "@/game/engine";
 import { loadState, logAction, resetSave, saveState } from "@/game/save";
 import { newState } from "@/game/engine";
-import { drawMonster, drawPlayer, drawTile } from "./sprites";
+import { drawFieldBackdrop, drawFieldTile, drawGuildDoor, drawMonster, drawPlayer, drawTile } from "./sprites";
+import { FIELDS, FIELD_PX_W, FIELD_H, FTILE, GROUND_TOP, fieldTile } from "@/game/field";
 
 const W = MAP_W * TILE, H = MAP_H * TILE;
 
@@ -18,7 +19,7 @@ export default function Game() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stateRef = useRef<GameState | null>(null);
   const keys = useRef<Set<string>>(new Set());
-  const touch = useRef({ dx: 0, dy: 0, attack: false });
+  const touch = useRef({ dx: 0, dy: 0, attack: false, jump: false });
   const panelRef = useRef<Panel>(null);
   const [panel, setPanelState] = useState<Panel>(null);
   const [, force] = useState(0);
@@ -46,7 +47,7 @@ export default function Game() {
 
   const interact = useCallback(() => {
     const s = stateRef.current;
-    if (!s || panelRef.current) return;
+    if (!s || panelRef.current || s.mode !== "hall") return;
     const spot = nearbySpot(s.player, s.zone, s.sealed);
     if (spot) { logAction("interact", { spot }); setTestStep(0); setPanel({ kind: spot }); }
   }, [setPanel]);
@@ -84,7 +85,7 @@ export default function Game() {
         if (e.type === "ally_rank_up") say(`${ALLIES.find((x) => x.id === e.id)?.name} is now Rank ${e.rank}`);
         if (e.type === "guild_funds") say(`Guild funds +${e.amount}`);
         if (e.type === "tip_added") say("The hologram flickers: a new tip.");
-        if (e.type === "zone_changed") say(`Entered ${ZONES[e.zone].name}`);
+        if (e.type === "zone_changed") say(stateRef.current?.mode === "field" ? `Entered ${ZONES[e.zone].name}. Walk left to go back to the guild.` : `Next field: ${ZONES[e.zone].name}`);
         if (e.type === "quest_done") say(`Quest done: ${TRIAL_QUEST.title}`);
         if (e.type === "player_died") say(e.lost === "coin" ? "You died. Lost 1 coin." : e.lost === "exp" ? "You died. Lost 5 EXP." : "You died. Nothing to lose.");
       }
@@ -103,9 +104,10 @@ export default function Game() {
         let dy = (k.has("s") || k.has("arrowdown") ? 1 : 0) - (k.has("w") || k.has("arrowup") ? 1 : 0);
         dx += touch.current.dx; dy += touch.current.dy;
         const attack = k.has(" ") || touch.current.attack;
-        handle(step(s, { dx, dy, attack }, dt));
+        const jump = k.has("w") || k.has("arrowup") || k.has("k") || touch.current.jump;
+        handle(step(s, { dx, dy, attack, jump }, dt));
         if (s.monsters.length === 0 && respawnAt && now > respawnAt) { respawnIfEmpty(s); respawnAt = 0; }
-        const sp = nearbySpot(s.player, s.zone, s.sealed);
+        const sp = s.mode === "hall" ? nearbySpot(s.player, s.zone, s.sealed) : null;
         if (sp !== promptRef.current) { promptRef.current = sp; setPrompt(sp); }
       }
       draw(ctx, s);
@@ -137,6 +139,7 @@ export default function Game() {
         <span>Lv {s.player.level} ({s.player.exp}/{expNeeded(s.player.level)} EXP)</span>
         <span>Coins {s.player.coins}</span>
         <span>Guild funds {s.guildFunds}</span>
+        <span>{s.mode === "field" ? "Field" : "Guild hall"}</span>
         <span>Weapons: {eq.length ? eq.map((x) => x.weapon.name).join(", ") : "none"}</span>
         <span className="flex gap-2">
           <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { logAction("open_masteries"); setPanel({ kind: "masteries" }); }}>Masteries</button>
@@ -176,6 +179,13 @@ export default function Game() {
         <div className="flex gap-3">
           <button onClick={interact} className="h-16 w-16 rounded-full bg-panel-2 text-sm">Use</button>
           <button
+            className="h-16 w-16 touch-none rounded-full bg-panel-2 text-sm"
+            onPointerDown={() => (touch.current.jump = true)}
+            onPointerUp={() => (touch.current.jump = false)}
+            onPointerLeave={() => (touch.current.jump = false)}
+            onPointerCancel={() => (touch.current.jump = false)}
+          >Jump</button>
+          <button
             className="h-20 w-20 touch-none rounded-full bg-blood text-sm font-semibold"
             onPointerDown={() => (touch.current.attack = true)}
             onPointerUp={() => (touch.current.attack = false)}
@@ -185,7 +195,7 @@ export default function Game() {
         </div>
       </div>
       <p className="text-xs text-muted">
-        PC: WASD or arrows to move, Space to attack, 1-8 skills, E to use. {PLACEHOLDER_NOTE}{" "}
+        PC: A/D or left/right to move, W/up/K to jump (in fields), Space to attack, 1-8 skills, E to use. Walk through the east door of the hall to reach the field; walk left in a field to return. {PLACEHOLDER_NOTE}{" "}
         <button className="underline" onClick={() => { resetSave(); stateRef.current = newState(); force((n) => n + 1); }}>Reset save</button>
       </p>
     </div>
@@ -388,12 +398,12 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }:
   }
   if (kind === "G") {
     return (
-      <div className={box}><b>{SPOT_LABEL.G}</b><p className="mt-2">Rank gates zones. Your rank: {RANKS[s.rank]}.</p>
+      <div className={box}><b>{SPOT_LABEL.G}</b><p className="mt-2">Rank gates fields. Your rank: {RANKS[s.rank]}. Pick the next field, then leave through the east door of the hall.</p>
         {ZONES.map((z) => {
           const ok = canEnterZone(s, z.id);
           return (
-            <button key={z.id} disabled={!ok || z.id === s.zone} className={`${btn} disabled:opacity-50`} onClick={() => { for (const e of travel(s, z.id)) logAction(e.type, { ...e }); say(`Entered ${z.name}`); commit(); close(); }}>
-              {z.name} (needs rank {z.minRank} [PLACEHOLDER]){z.id === s.zone ? " [you are here]" : !ok ? " [locked]" : ""}
+            <button key={z.id} disabled={!ok || z.id === s.zone} className={`${btn} disabled:opacity-50`} onClick={() => { for (const e of travel(s, z.id)) logAction(e.type, { ...e }); say(`Next field: ${z.name}. Go through the east door of the hall.`); commit(); close(); }}>
+              {z.name} (needs rank {z.minRank} [PLACEHOLDER]){z.id === s.zone ? " [next field]" : !ok ? " [locked]" : ""}
             </button>
           );
         })}
@@ -417,7 +427,7 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }:
 function RankSection({ s, commit, say, openMsg, btn }: { s: GameState; commit: () => void; say: (t: string) => void; openMsg: (t: string) => void; btn: string }) {
   const last = s.rank >= RANKS.length - 1;
   const req = rankReq(s.rank);
-  const take = (type: "rank" | "special" | "exam") => { if (startQuest(s, type)) { logAction("rank_task_taken", { type }); commit(); say("Task taken. Go to the field."); } };
+  const take = (type: "rank" | "special" | "exam") => { if (startQuest(s, type)) { logAction("rank_task_taken", { type }); commit(); say("Task taken. Go through the east door to the field."); } };
   return (
     <div className="mt-4 border-t border-line pt-2">
       <b>Rank {RANKS[s.rank]}</b>{last ? " (top rank)" : ` → ${RANKS[s.rank + 1]}`}
@@ -440,14 +450,45 @@ function RankSection({ s, commit, say, openMsg, btn }: { s: GameState; commit: (
   );
 }
 
+function drawField(ctx: CanvasRenderingContext2D, s: GameState) {
+  const p = s.player;
+  const camX = Math.max(0, Math.min(FIELD_PX_W - W, p.x - W / 2));
+  drawFieldBackdrop(ctx, s.zone, camX, W, H);
+  ctx.save(); ctx.translate(-Math.round(camX), 0);
+  const c0 = Math.floor(camX / FTILE), c1 = Math.min(FIELDS[0][0].length - 1, c0 + Math.ceil(W / FTILE) + 1);
+  for (let r = 0; r < FIELD_H; r++) for (let c = c0; c <= c1; c++) {
+    const ch = fieldTile(s.zone, c, r);
+    if (ch !== ".") drawFieldTile(ctx, ch, c * FTILE, r * FTILE, FTILE, c, r, fieldTile(s.zone, c, r - 1), s.zone);
+  }
+  drawGuildDoor(ctx, GROUND_TOP);
+  const t = performance.now() / 1000;
+  for (const m of s.monsters) {
+    drawMonster(ctx, m.x, m.y, m.kind ?? "normal", t);
+    ctx.fillStyle = "#400"; ctx.fillRect(m.x - 10, m.y - 24, 20, 3);
+    ctx.fillStyle = "#6c6"; ctx.fillRect(m.x - 10, m.y - 24, 20 * Math.max(0, m.hp) / (m.maxHp ?? MONSTER.hp), 3);
+  }
+  ctx.globalAlpha = p.invuln > 0 && Math.floor(p.invuln * 20) % 2 ? 0.4 : 1;
+  drawPlayer(ctx, p.x, p.y + 2, p.facing.x, 0);
+  ctx.globalAlpha = 1;
+  if (p.atkFlash > 0) {
+    const fx = p.facing.x >= 0 ? 1 : -1;
+    ctx.fillStyle = "rgba(255,255,120,0.75)";
+    ctx.fillRect(fx > 0 ? p.x + 8 : p.x - 8 - p.flashRange, p.y - 6, p.flashRange, 6);
+    ctx.fillStyle = "rgba(255,255,255,0.9)";
+    ctx.fillRect(fx > 0 ? p.x + 8 : p.x - 8 - p.flashRange, p.y - 4, p.flashRange, 2);
+  }
+  ctx.restore();
+}
+
 function draw(ctx: CanvasRenderingContext2D, s: GameState) {
+  if (s.mode === "field") { drawField(ctx, s); return; }
   const GRID = GRIDS[s.zone] ?? GRIDS[0];
   for (let r = 0; r < MAP_H; r++) for (let c = 0; c < MAP_W; c++) {
-    drawTile(ctx, GRID[r][c], c, r, TILE, s.sealed && s.zone === 0);
+    drawTile(ctx, GRID[r][c], c, r, TILE, s.sealed);
   }
-  if (s.sealed && s.zone === 0) { // damaged guild hall, repaired as staff are hired
+  if (s.sealed) { // damaged guild hall, repaired as staff are hired
     ctx.fillStyle = `rgba(150,30,30,${0.28 * (1 - guildProgress(s))})`;
-    ctx.fillRect(0, 0, 7 * TILE, MAP_H * TILE);
+    ctx.fillRect(0, 0, W, H);
   }
   for (const m of s.monsters) {
     drawMonster(ctx, m.x, m.y, m.kind ?? "normal", performance.now() / 1000);
