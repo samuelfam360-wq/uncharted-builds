@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTER_REMARK, MONSTER, PLACEHOLDER_NOTE, TRIAL_QUEST } from "@/game/content";
+import { APTITUDE_TEST, BACKSTORY_CARDS, BASIC_TITLES, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MONSTER, PLACEHOLDER_NOTE, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded } from "@/game/content";
 import {
-  GRID, MAP_H, MAP_W, SPOT_LABEL, TILE, expNeeded, nearbySpot, respawnIfEmpty, step, weaponOf,
+  GRID, MAP_H, equipTitle, MAP_W, SPOT_LABEL, TILE, expNeeded, nearbySpot, respawnIfEmpty, step, weaponOf,
   type GameEvent, type GameState, type Spot,
 } from "@/game/engine";
 import { loadState, logAction, resetSave, saveState } from "@/game/save";
@@ -14,7 +14,7 @@ const COLORS: Record<string, string> = {
   "#": "#3a3f4b", ".": "#2a2f3a", "+": "#4a4030", g: "#2f5a35", D: "#8a6a3a", T: "#4a6a9a", P: "#7a5a4a", S: "#7a4a8a",
 };
 
-type Panel = null | { kind: Spot } | { kind: "msg"; text: string };
+type Panel = null | { kind: Spot } | { kind: "msg"; text: string } | { kind: "masteries" } | { kind: "titles" };
 
 export default function Game() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -73,6 +73,8 @@ export default function Game() {
         logAction(e.type, "type" in e ? { ...e } : undefined);
         if (e.type === "monster_killed") { say(`Defeated ${MONSTER.name}: +${e.exp} EXP, +${e.coins} coin`); respawnAt = performance.now() + 4000; }
         if (e.type === "level_up") say(`Level up! Level ${e.level}`);
+        if (e.type === "mastery_level_up") say(`${MASTERIES.find((m) => m.id === e.mastery)?.name} mastery level ${e.level}`);
+        if (e.type === "title_earned") say(`New title: ${BASIC_TITLES.find((t) => t.id === e.id)?.name}`);
         if (e.type === "quest_done") say(`Quest done: ${TRIAL_QUEST.title}`);
         if (e.type === "player_died") say(e.lost === "coin" ? "You died. Lost 1 coin." : e.lost === "exp" ? "You died. Lost 5 EXP." : "You died. Nothing to lose.");
       }
@@ -121,7 +123,12 @@ export default function Game() {
         <span>Lv {s.player.level} ({s.player.exp}/{expNeeded(s.player.level)} EXP)</span>
         <span>Coins {s.player.coins}</span>
         <span>Weapon: {w ? w.name : "none"}</span>
+        <span className="flex gap-2">
+          <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { logAction("open_masteries"); setPanel({ kind: "masteries" }); }}>Masteries</button>
+          <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { logAction("open_titles"); setPanel({ kind: "titles" }); }}>Titles ({s.titles.length})</button>
+        </span>
       </div>
+      {w && <div className="rounded bg-panel px-2 py-1 text-xs text-muted">{MASTERIES.find((m) => m.id === w.mastery)?.name} mastery Lv {s.masteries[w.mastery].level}/{MASTERY_CAP} ({s.masteries[w.mastery].xp}/{masteryXpNeeded(s.masteries[w.mastery].level)})</div>}
       <div className="relative">
         <canvas ref={canvasRef} width={W} height={H} className="w-full rounded bg-black [image-rendering:pixelated]" />
         {toast && <div className="absolute left-2 right-2 top-2 rounded bg-black/70 p-2 text-sm">{toast}</div>}
@@ -166,6 +173,31 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say }: {
   const btn = "mt-2 block w-full rounded bg-panel-2 p-2 text-left hover:bg-line";
   const closeBtn = <button className="mt-3 rounded bg-line px-3 py-1" onClick={close}>Close</button>;
   const kind = panel.kind;
+  if (kind === "masteries") {
+    return (
+      <div className={box}><b>Masteries</b> <span className="text-muted">(grow by hitting with that weapon; Lv {MASTERY_TITLE_LEVEL} gives a basic title)</span>
+        {MASTERIES.map((m) => {
+          const ms = s.masteries[m.id];
+          return <div key={m.id} className="mt-1 flex justify-between rounded bg-panel-2 px-2 py-1"><span>{m.name}</span><span>Lv {ms.level}/{MASTERY_CAP} ({ms.xp}/{masteryXpNeeded(ms.level)})</span></div>;
+        })}
+        {closeBtn}
+      </div>
+    );
+  }
+  if (kind === "titles") {
+    return (
+      <div className={box}><b>Titles</b> <span className="text-muted">(equip one; free to switch; equipped title gives +{TITLE_BONUS_HP} max HP [PLACEHOLDER bonus])</span>
+        {s.titles.length === 0 && <p className="mt-2">No titles yet. Reach mastery level {MASTERY_TITLE_LEVEL} in a weapon.</p>}
+        {s.titles.map((id) => (
+          <button key={id} className={btn} onClick={() => { equipTitle(s, s.equippedTitle === id ? null : id); logAction("equip_title", { id: s.equippedTitle }); commit(); }}>
+            {BASIC_TITLES.find((t) => t.id === id)?.name}{s.equippedTitle === id ? " [equipped, tap to unequip]" : ""}
+          </button>
+        ))}
+        <p className="mt-2 text-muted">Hidden titles will show as ??? later.</p>
+        {closeBtn}
+      </div>
+    );
+  }
   if (kind === "msg") return <div className={box}>{panel.text}<br />{closeBtn}</div>;
 
   if (kind === "D") {
@@ -212,7 +244,7 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say }: {
       <div className={box}><b>{SPOT_LABEL.P}</b><p className="mt-2">Pick one. You can swap any time.</p>
         {JUNK_WEAPONS.map((jw) => (
           <button key={jw.id} className={btn} onClick={() => { s.flags.weaponId = jw.id; logAction("weapon", { id: jw.id }); commit(); say(`Equipped ${jw.name}`); close(); }}>
-            {jw.name} (damage {jw.damage}, range {jw.range}, speed {jw.cooldown}s){s.flags.weaponId === jw.id ? " [equipped]" : ""}
+            {jw.name} (damage {jw.damage}, range {jw.range}, speed {jw.cooldown.toFixed(2)}s){s.flags.weaponId === jw.id ? " [equipped]" : ""}
           </button>
         ))}
         {closeBtn}

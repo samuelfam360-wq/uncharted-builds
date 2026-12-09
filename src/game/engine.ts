@@ -1,4 +1,4 @@
-import { JUNK_WEAPONS, MONSTER, TRIAL_QUEST, type Weapon } from "./content";
+import { BASIC_TITLES, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
 
 export const TILE = 32;
 export const MAP_W = 20;
@@ -38,13 +38,17 @@ export type Player = {
   coins: number; exp: number; level: number;
   facing: { x: number; y: number }; atkCd: number; atkFlash: number; invuln: number;
 };
+export type Mastery = { level: number; xp: number };
 export type Flags = { registered: boolean; tested: boolean; weaponId: string | null; questTaken: boolean; questDone: boolean };
 export type GameState = {
-  version: 1;
+  version: 2;
   name: string;
   backstoryId: string | null;
   formAnswer: number | null;
   testAnswers: number[];
+  masteries: Record<MasteryId, Mastery>;
+  titles: string[];
+  equippedTitle: string | null;
   flags: Flags;
   player: Player;
   monsters: Monster[];
@@ -54,21 +58,58 @@ export type GameEvent =
   | { type: "player_hit"; amount: number }
   | { type: "player_died"; lost: "coin" | "exp" | "nothing" }
   | { type: "level_up"; level: number }
-  | { type: "quest_done" };
+  | { type: "quest_done" }
+  | { type: "mastery_level_up"; mastery: MasteryId; level: number }
+  | { type: "title_earned"; id: string };
 
 export const START = { x: 3.5 * TILE, y: 11 * TILE };
 
 export function newState(name = "Adventurer"): GameState {
   return {
-    version: 1,
+    version: 2,
     name,
     backstoryId: null,
     formAnswer: null,
     testAnswers: [],
+    masteries: newMasteries(),
+    titles: [],
+    equippedTitle: null,
     flags: { registered: false, tested: false, weaponId: null, questTaken: false, questDone: false },
     player: { x: START.x, y: START.y, hp: 10, maxHp: 10, coins: 0, exp: 0, level: 1, facing: { x: 0, y: 1 }, atkCd: 0, atkFlash: 0, invuln: 0 },
     monsters: spawnMonsters(),
   };
+}
+
+export function newMasteries(): Record<MasteryId, Mastery> {
+  return Object.fromEntries(MASTERIES.map((m) => [m.id, { level: 1, xp: 0 }])) as Record<MasteryId, Mastery>;
+}
+
+// Mastery grows by use: +1 xp per hit with that weapon.
+export function gainMastery(s: GameState, id: MasteryId, xp: number, ev: GameEvent[]) {
+  const m = s.masteries[id];
+  if (m.level >= MASTERY_CAP) return;
+  m.xp += xp;
+  while (m.level < MASTERY_CAP && m.xp >= masteryXpNeeded(m.level)) {
+    m.xp -= masteryXpNeeded(m.level);
+    m.level += 1;
+    ev.push({ type: "mastery_level_up", mastery: id, level: m.level });
+    if (m.level === MASTERY_TITLE_LEVEL) {
+      const t = BASIC_TITLES.find((x) => x.mastery === id);
+      if (t && !s.titles.includes(t.id)) { s.titles.push(t.id); ev.push({ type: "title_earned", id: t.id }); }
+    }
+  }
+}
+
+export function titleBonusHp(titleId: string | null): number { return titleId ? TITLE_BONUS_HP : 0; }
+
+// Equip one title (or none). Free to switch. The bonus changes max HP.
+export function equipTitle(s: GameState, id: string | null): boolean {
+  if (id !== null && !s.titles.includes(id)) return false;
+  const diff = titleBonusHp(id) - titleBonusHp(s.equippedTitle);
+  s.equippedTitle = id;
+  s.player.maxHp += diff;
+  s.player.hp = Math.min(Math.max(s.player.hp + Math.max(diff, 0), 1), s.player.maxHp);
+  return true;
 }
 
 export function spawnMonsters(): Monster[] {
@@ -143,7 +184,7 @@ export function step(s: GameState, input: Input, dt: number): GameEvent[] {
       const to = { x: m.x - p.x, y: m.y - p.y };
       const d = Math.hypot(to.x, to.y);
       const facing = (to.x * f.x + to.y * f.y) / (fl * (d || 1)) > 0.2;
-      if (d <= w.range + 10 && (facing || d < 14)) m.hp -= w.damage;
+      if (d <= w.range + 10 && (facing || d < 14)) { m.hp -= w.damage; gainMastery(s, w.mastery, 1, ev); }
     }
   }
 

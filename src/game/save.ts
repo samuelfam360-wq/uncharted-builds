@@ -1,4 +1,4 @@
-import { newState, type GameState } from "./engine";
+import { newMasteries, newState, type GameState } from "./engine";
 
 const SAVE_KEY = "gm-save-v1";
 const LOG_KEY = "gm-log-v1";
@@ -14,9 +14,21 @@ export function loadState(): GameState {
   const raw = store()?.getItem(SAVE_KEY);
   if (!raw) return newState();
   try {
-    const s = JSON.parse(raw) as GameState;
-    return s && s.version === 1 ? s : newState();
+    return migrate(JSON.parse(raw));
   } catch { return newState(); }
+}
+
+// Older saves (slice 1) get the new fields; old junk weapon ids map to the new pile.
+export function migrate(raw: unknown): GameState {
+  const s = raw as Omit<Partial<GameState>, "version"> & { version?: number };
+  if (!s || (s.version !== 1 && s.version !== 2) || !s.player || !s.flags) return newState();
+  const base = newState();
+  const out = { ...base, ...s, version: 2 } as GameState;
+  out.masteries = { ...newMasteries(), ...(s.masteries ?? {}) };
+  out.titles = s.titles ?? [];
+  out.equippedTitle = s.equippedTitle ?? null;
+  if (out.flags.weaponId && !out.flags.weaponId.startsWith("junk-")) out.flags.weaponId = null;
+  return out;
 }
 
 export function saveState(s: GameState): void {

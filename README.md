@@ -1,6 +1,6 @@
 # Uncharted Builds (Guild Master rebuild)
 
-Slice 1: a walkable start. Pixel top-down map, placeholder squares for sprites, placeholder text everywhere (see `src/game/content.ts`). Save and a player action log live in the browser (localStorage). No online part yet.
+Slice 1: a walkable start. Slice 2: 10 weapon masteries and basic titles. Pixel top-down map, placeholder squares for sprites, placeholder text everywhere (see `src/game/content.ts`). Save and a player action log live in the browser (localStorage). No online part yet.
 
 The old game's code is on the `archive/pre-guild-master-rebuild` branch. Design: the Guild Master design doc.
 
