@@ -1,3 +1,4 @@
+import { SKILLS, SKILL_UNLOCK_MASTERY } from "./content";
 import { newMasteries, newState, type GameState } from "./engine";
 
 const SAVE_KEY = "gm-save-v1";
@@ -27,7 +28,19 @@ export function migrate(raw: unknown): GameState {
   out.masteries = { ...newMasteries(), ...(s.masteries ?? {}) };
   out.titles = s.titles ?? [];
   out.equippedTitle = s.equippedTitle ?? null;
-  if (out.flags.weaponId && !out.flags.weaponId.startsWith("junk-")) out.flags.weaponId = null;
+  const old = s.flags as { weaponId?: string | null } | undefined;
+  out.weaponSlots = [...(s.weaponSlots ?? [null, null, null, null])];
+  while (out.weaponSlots.length < 4) out.weaponSlots.push(null);
+  if (!s.weaponSlots && old?.weaponId?.startsWith("junk-")) out.weaponSlots[0] = old.weaponId; // slice 1 and 2 saves had one weapon
+  delete (out.flags as { weaponId?: unknown }).weaponId;
+  out.skills = s.skills ?? {};
+  // saves from before skills existed: unlock the skill of every mastery already at the unlock level
+  for (const sk of SKILLS) if (out.masteries[sk.mastery].level >= SKILL_UNLOCK_MASTERY && !out.skills[sk.id]) out.skills[sk.id] = { level: 1, xp: 0 };
+  out.combined = s.combined ?? [];
+  out.skillCds = {};
+  out.player.cds = [0, 0, 0, 0];
+  out.player.flashRange = 0;
+  delete (out.player as { atkCd?: unknown }).atkCd;
   return out;
 }
 
