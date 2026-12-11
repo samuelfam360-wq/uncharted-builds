@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rankQuestKills, enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
+import { loseLevelRoll, setRandom, rankQuestKills, enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
 import { migrate } from "./save";
 import { MASTERY_TITLE_LEVEL, masteryXpNeeded } from "./content";
 import { FTILE, GROUND_TOP, MH, PH } from "./field";
@@ -430,5 +430,22 @@ describe("engine", () => {
     expect(s.rankProgress.quests).toBe(1); // done after 2 defeats
     expect(s.guildFunds - funds).toBe(8); // 5 funds, +50% rounded up
     expect(s.player.coins - coins).toBe(4 + 3); // defeats plus the board manager's 3 coins
+  });
+
+  it("dying can cost a level (draft chance), never below level 1", () => {
+    const s = newState(); s.player.level = 5; s.player.maxHp = 14; s.player.exp = 49;
+    setRandom(() => 0.99);
+    expect(loseLevelRoll(s)).toBe(false); expect(s.player.level).toBe(5);
+    setRandom(() => 0);
+    expect(loseLevelRoll(s)).toBe(true);
+    expect(s.player.level).toBe(4); expect(s.player.maxHp).toBe(13); expect(s.player.exp).toBe(39);
+    s.player.level = 1;
+    expect(loseLevelRoll(s)).toBe(false);
+    s.player.level = 3; s.player.hp = 1;
+    s.monsters = [{ x: s.player.x + 5, y: s.player.y, hp: 6, hitCd: 0 }];
+    const ev = step(s, { dx: 0, dy: 0, attack: false }, 0.016);
+    expect(ev.find((e) => e.type === "player_died")).toMatchObject({ levelLost: true });
+    expect(s.player.level).toBe(2);
+    setRandom(Math.random);
   });
 });

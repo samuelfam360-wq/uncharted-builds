@@ -1,5 +1,5 @@
 import { FIELD_PX_W, FIELD_START, FIELD_SPEED, FTILE, GRAVITY, GROUND_TOP, JUMP_V, MAX_FALL, MH, MW, PH, PW, SPAWN_COLS, SPECIAL_COL, isFloor, tileAtPx } from "./field";
-import { ACCOUNTANT_MULT, BOARD_MANAGER_COINS, COOK_MAX_HP, FRONT_DESK_KILL_CUT, PET_KEEPER_COINS, ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, RANK_QUEST, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SKILL_UNLOCK_MASTERY, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
+import { LEVEL_LOSS_CHANCE, ACCOUNTANT_MULT, BOARD_MANAGER_COINS, COOK_MAX_HP, FRONT_DESK_KILL_CUT, PET_KEEPER_COINS, ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, RANK_QUEST, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SKILL_UNLOCK_MASTERY, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
 
 export const TILE = 32;
 export const MAP_W = 20;
@@ -82,7 +82,7 @@ export type GameState = {
 export type GameEvent =
   | { type: "monster_killed"; exp: number; coins: number }
   | { type: "player_hit"; amount: number }
-  | { type: "player_died"; lost: "coin" | "exp" | "nothing" }
+  | { type: "player_died"; lost: "coin" | "exp" | "nothing"; levelLost?: boolean }
   | { type: "level_up"; level: number }
   | { type: "quest_done" }
   | { type: "mastery_level_up"; mastery: MasteryId; level: number }
@@ -326,7 +326,7 @@ const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.
 
 export function expNeeded(level: number): number { return 10 * level; }
 
-// Level loss on death is NOT built yet (rule still open). Death sends you back to the guild hall.
+// Death sends you back to the guild hall. The level-loss roll is separate (loseLevelRoll).
 export function applyDeath(s: GameState): "coin" | "exp" | "nothing" {
   const p0 = s.player;
   let lost: "coin" | "exp" | "nothing" = "nothing";
@@ -337,6 +337,21 @@ export function applyDeath(s: GameState): "coin" | "exp" | "nothing" {
   s.zone = 0; s.mode = "hall"; s.monsters = [];
   p0.vy = 0;
   return lost;
+}
+
+// Random source (tests can swap it).
+let rand: () => number = Math.random;
+export function setRandom(f: () => number) { rand = f; }
+
+// Decided: dying can also cost a level. DRAFT condition: a LEVEL_LOSS_CHANCE roll, never below level 1.
+export function loseLevelRoll(s: GameState): boolean {
+  const p = s.player;
+  if (p.level <= 1 || rand() >= LEVEL_LOSS_CHANCE) return false;
+  p.level -= 1;
+  p.maxHp = Math.max(1, p.maxHp - 1);
+  p.hp = p.maxHp;
+  p.exp = Math.min(p.exp, expNeeded(p.level) - 1);
+  return true;
 }
 
 export function step(s: GameState, input: Input, dt: number): GameEvent[] {
@@ -410,7 +425,11 @@ function settle(s: GameState, ev: GameEvent[]) {
     }
   }
 
-  if (p.hp <= 0) ev.push({ type: "player_died", lost: applyDeath(s) });
+  if (p.hp <= 0) {
+    const lost = applyDeath(s);
+    const levelLost = loseLevelRoll(s);
+    ev.push({ type: "player_died", lost, ...(levelLost ? { levelLost } : {}) });
+  }
 }
 
 // ---- side-scrolling field ----
