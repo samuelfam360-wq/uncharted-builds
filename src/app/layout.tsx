@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   description: "An RPG where the game watches how you play and rewards your habits with hidden skills.",
 };
 
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#0f1412" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#0c0818" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
