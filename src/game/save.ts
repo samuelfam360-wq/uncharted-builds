@@ -1,5 +1,5 @@
 import { SKILLS } from "./content";
-import { combinedSkillName, rollSeason, newSeason, initAllies, newMasteries, newState, newStats, type GameState } from "./engine";
+import { newProfessions, combinedSkillName, rollSeason, newSeason, initAllies, newMasteries, newState, newStats, type GameState } from "./engine";
 
 const SAVE_KEY = "gm-save-v1";
 const LOG_KEY = "gm-log-v1";
@@ -55,6 +55,10 @@ export function migrate(raw: unknown): GameState {
   out.shots = []; // shots in flight are not kept
   out.pets = (s.pets ?? []).map((p) => ({ ...p }));
   out.tamed = s.tamed ?? [];
+  const profs = newProfessions();
+  for (const id of Object.keys(profs) as (keyof typeof profs)[]) if (s.professions?.[id]) profs[id] = { ...profs[id], ...s.professions[id] };
+  out.professions = profs;
+  out.properties = Object.fromEntries(Object.entries(s.properties ?? {}).map(([k, v]) => [k, { ...v }]));
   out.season = s.season ? { ...newSeason(s.season.id), ...s.season, earned: [...(s.season.earned ?? [])] } : newSeason();
   rollSeason(out);
   if (out.pets.filter((p) => p.active).length > 1) out.pets.forEach((p, i) => { p.active = i === out.pets.findIndex((x) => x.active); });

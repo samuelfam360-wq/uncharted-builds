@@ -1,5 +1,5 @@
 import { FIELD_PX_W, FIELD_START, FIELD_SPEED, FTILE, GRAVITY, GROUND_TOP, JUMP_V, MAX_FALL, MH, MW, PH, PW, SPAWN_COLS, SPECIAL_COL, isFloor, tileAtPx } from "./field";
-import { SEASON_MONTHS, SEASONAL_TITLES, type SeasonStat, BOND_HEARTS, BOND_PER_HEART, BOND_GAIN, TRAIT_COST, TRAIT_SLOT_HEARTS, BREED_LEVEL, BREED_TAMING_LEVEL, PET_TRAITS, LEARNABLE_TRAITS, SPECIES_TRAIT, TAME_HP_SHARE, TAME_REACH, PET_LEVEL_CAP, PET_ATTACK_SECONDS, PET_POINTS, PET_CAP_MULT, PET_RANGE, PET_LIMIT, petExpNeeded, TAME_CONDITIONS, RANK_QUESTS, SPECIES, ZONE_SPECIES, SKILL_TIER_DAMAGE, SKILL_TIER_RANGE, HIDDEN_TITLES, SLIME_MERCY_DEATHS, SLIME_MERCY_MISS, LAST_BREATH_DAMAGE, JUNK_CONNOISSEUR_DAMAGE, LEVEL_LOSS_CHANCE, ACCOUNTANT_MULT, BOARD_MANAGER_COINS, COOK_MAX_HP, FRONT_DESK_KILL_CUT, PET_KEEPER_COINS, ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
+import { PROFESSIONS, PROF_CAP, profXpNeeded, PROF_BONUS_PER_LEVEL, MERCHANT_ROLL, COOK_HEAL, PROPERTIES, RENT_CAP_HOURS, FLIP_PROFIT, type ProfessionId, SEASON_MONTHS, SEASONAL_TITLES, type SeasonStat, BOND_HEARTS, BOND_PER_HEART, BOND_GAIN, TRAIT_COST, TRAIT_SLOT_HEARTS, BREED_LEVEL, BREED_TAMING_LEVEL, PET_TRAITS, LEARNABLE_TRAITS, SPECIES_TRAIT, TAME_HP_SHARE, TAME_REACH, PET_LEVEL_CAP, PET_ATTACK_SECONDS, PET_POINTS, PET_CAP_MULT, PET_RANGE, PET_LIMIT, petExpNeeded, TAME_CONDITIONS, RANK_QUESTS, SPECIES, ZONE_SPECIES, SKILL_TIER_DAMAGE, SKILL_TIER_RANGE, HIDDEN_TITLES, SLIME_MERCY_DEATHS, SLIME_MERCY_MISS, LAST_BREATH_DAMAGE, JUNK_CONNOISSEUR_DAMAGE, LEVEL_LOSS_CHANCE, ACCOUNTANT_MULT, BOARD_MANAGER_COINS, COOK_MAX_HP, FRONT_DESK_KILL_CUT, PET_KEEPER_COINS, ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
 
 export const TILE = 32;
 export const MAP_W = 20;
@@ -64,6 +64,7 @@ export type Flags = { registered: boolean; tested: boolean; questTaken: boolean;
 // Counters for hidden titles (and later the play reports).
 export type Stats = { slimeDeaths: number; weaponsUsed: string[]; lastHitBy: string | null };
 export const newStats = (): Stats => ({ slimeDeaths: 0, weaponsUsed: [], lastHitBy: null });
+export type ProfessionState = { level: number; xp: number; readyAt: number };
 export type GameState = {
   version: 2;
   name: string;
@@ -95,6 +96,8 @@ export type GameState = {
   shots: Shot[];
   pets: Pet[];
   season: SeasonProgress;
+  professions: Record<ProfessionId, ProfessionState>;
+  properties: Record<string, { rentFrom: number }>; // owned properties and when their unpaid rent started
   tamed: string[]; // species tamed at least once (their hidden condition is then shown)
   petPos?: { x: number; y: number }; // where the pet out is drawn (not saved)
   petCd?: number;
@@ -126,7 +129,12 @@ export type GameEvent =
   | { type: "pet_level_up"; name: string; level: number }
   | { type: "pet_heart"; name: string; hearts: number }
   | { type: "pet_bred"; id: string; name: string }
-  | { type: "seasonal_earned"; id: string };
+  | { type: "seasonal_earned"; id: string }
+  | { type: "prof_work"; id: ProfessionId; coins: number; note: string }
+  | { type: "prof_level_up"; id: ProfessionId; level: number }
+  | { type: "rent_collected"; coins: number }
+  | { type: "property_bought"; id: string }
+  | { type: "property_sold"; id: string; coins: number };
 
 export const START = { x: 3.5 * TILE, y: 11 * TILE };
 
@@ -162,6 +170,8 @@ export function newState(name = "Adventurer"): GameState {
     shots: [],
     pets: [],
     tamed: [],
+    professions: newProfessions(),
+    properties: {},
     season: newSeason(),
   };
 }
@@ -1009,4 +1019,90 @@ export function applySeasonClaim(s: GameState, base: string, result: ClaimResult
   if (result === "full") { drop(); return `Sorry, ${name} is fully claimed this season.`; }
   if (result === "ended" || result === "unknown") { drop(); return `${name} can't be claimed any more: the season ended.`; }
   return "Sign in to claim seasonal titles.";
+}
+
+// ---- professions (slice 22) ----
+// Design doc 7.2: four jobs that earn coins without fighting. Each has its own level; a shift pays coins and 1 job EXP,
+// then the job rests for its cooldown (real time). The Property Seller also buys homes that pay rent and flips them.
+export const newProfessions = (): Record<ProfessionId, ProfessionState> =>
+  Object.fromEntries(PROFESSIONS.map((p) => [p.id, { level: 1, xp: 0, readyAt: 0 }])) as Record<ProfessionId, ProfessionState>;
+const profBonus = (s: GameState, id: ProfessionId) => 1 + PROF_BONUS_PER_LEVEL * (s.professions[id].level - 1);
+export const profPay = (s: GameState, id: ProfessionId) => Math.round(PROFESSIONS.find((p) => p.id === id)!.coins * profBonus(s, id));
+export const profWait = (s: GameState, id: ProfessionId) => Math.max(0, Math.ceil((s.professions[id].readyAt - clock()) / 1000));
+
+function profXp(s: GameState, id: ProfessionId, amount: number, ev: GameEvent[]) {
+  const st = s.professions[id];
+  if (st.level >= PROF_CAP) return;
+  st.xp += amount;
+  while (st.level < PROF_CAP && st.xp >= profXpNeeded(st.level)) {
+    st.xp -= profXpNeeded(st.level); st.level += 1;
+    ev.push({ type: "prof_level_up", id, level: st.level });
+  }
+  if (st.level >= PROF_CAP) st.xp = 0;
+}
+
+// Work one shift. Returns no events while the job is resting.
+export function workShift(s: GameState, id: ProfessionId): GameEvent[] {
+  const ev: GameEvent[] = [];
+  const prof = PROFESSIONS.find((p) => p.id === id);
+  if (!prof || profWait(s, id) > 0) return ev;
+  let coins = profPay(s, id), note = "";
+  if (id === "merchant") {
+    const r = rand();
+    if (r < MERCHANT_ROLL.double) { coins *= 2; note = "A noble overpaid. Double coins!"; }
+    else if (r < MERCHANT_ROLL.double + MERCHANT_ROLL.half) { coins = Math.max(1, Math.floor(coins / 2)); note = "A goblin out-haggled you. Half coins."; }
+  }
+  if (id === "cook") {
+    const before = s.player.hp;
+    s.player.hp = Math.min(s.player.maxHp, s.player.hp + COOK_HEAL);
+    note = s.player.hp > before ? `You ate a bowl (+${s.player.hp - before} HP).` : "You ate a bowl. Still full.";
+  }
+  s.player.coins += coins;
+  s.professions[id].readyAt = clock() + prof.seconds * 1000;
+  ev.push({ type: "prof_work", id, coins, note });
+  profXp(s, id, 1, ev);
+  return ev;
+}
+
+const rentRate = (s: GameState, propId: string) => PROPERTIES.find((p) => p.id === propId)!.rentPerHour * profBonus(s, "property");
+// Rent waiting to be collected, capped at RENT_CAP_HOURS per property.
+export function rentDue(s: GameState): number {
+  let total = 0;
+  for (const [id, own] of Object.entries(s.properties)) {
+    const hours = Math.min(RENT_CAP_HOURS, Math.max(0, clock() - own.rentFrom) / 3_600_000);
+    total += rentRate(s, id) * hours;
+  }
+  return Math.floor(total);
+}
+export function collectRent(s: GameState): GameEvent[] {
+  const coins = rentDue(s);
+  if (coins <= 0) return [];
+  const ev: GameEvent[] = [];
+  s.player.coins += coins;
+  for (const own of Object.values(s.properties)) own.rentFrom = clock();
+  ev.push({ type: "rent_collected", coins });
+  profXp(s, "property", 1, ev);
+  return ev;
+}
+export const flipPrice = (s: GameState, propId: string) => Math.round(PROPERTIES.find((p) => p.id === propId)!.cost * (1 + FLIP_PROFIT * s.professions.property.level));
+export function buyProperty(s: GameState, propId: string): GameEvent[] {
+  const pr = PROPERTIES.find((p) => p.id === propId);
+  if (!pr || s.properties[propId] || s.player.coins < pr.cost) return [];
+  s.player.coins -= pr.cost;
+  s.properties[propId] = { rentFrom: clock() };
+  const ev: GameEvent[] = [{ type: "property_bought", id: propId }];
+  profXp(s, "property", 3, ev);
+  return ev;
+}
+// Selling collects that home's rent too, then pays the flip price.
+export function sellProperty(s: GameState, propId: string): GameEvent[] {
+  const own = s.properties[propId];
+  if (!own) return [];
+  const rent = Math.floor(rentRate(s, propId) * Math.min(RENT_CAP_HOURS, Math.max(0, clock() - own.rentFrom) / 3_600_000));
+  const coins = flipPrice(s, propId) + rent;
+  s.player.coins += coins;
+  delete s.properties[propId];
+  const ev: GameEvent[] = [{ type: "property_sold", id: propId, coins }];
+  profXp(s, "property", 3, ev);
+  return ev;
 }
