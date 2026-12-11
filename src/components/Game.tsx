@@ -9,6 +9,8 @@ import {
 import { loadState, logAction, resetSave, saveState } from "@/game/save";
 import { newState } from "@/game/engine";
 import CloudBar from "./CloudBar";
+import { getPrefs, loadPrefs, playArea, setPrefs, sfx, unlockAudio } from "./audio";
+import { areaFor, type SfxName } from "@/game/music";
 import { ART_SCALE, artReady, drawFieldArt, drawHallArt, loadArt } from "./art";
 import { drawFieldBackdrop, drawFieldTile, drawGuildDoor, drawMonster, drawPlayer, drawTile } from "./sprites";
 import { FIELDS, FIELD_PX_W, FIELD_H, FTILE, GROUND_TOP, fieldTile } from "@/game/field";
@@ -34,7 +36,8 @@ export default function Game() {
   const tameRef = useRef<() => void>(() => undefined);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const setPanel = useCallback((p: Panel) => { panelRef.current = p; setPanelState(p); }, []);
+  const setPanel = useCallback((p: Panel) => { if (p && !panelRef.current) sfx("menu"); panelRef.current = p; setPanelState(p); }, []);
+  const [sound, setSound] = useState({ sound: true, music: true });
   const say = useCallback((t: string) => {
     setToast(t);
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -46,7 +49,11 @@ export default function Game() {
 
   useEffect(() => {
     stateRef.current = loadState();
+    setSound(loadPrefs());
     logAction("session_start");
+    const wake = () => unlockAudio();
+    window.addEventListener("pointerdown", wake);
+    window.addEventListener("keydown", wake);
     setReady(true);
   }, []);
 
@@ -76,8 +83,17 @@ export default function Game() {
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
 
+    const SOUND: Partial<Record<GameEvent["type"], SfxName>> = {
+      monster_killed: "kill", player_hit: "hurt", player_died: "die", level_up: "level", skill_used: "skill", mastery_level_up: "level",
+      skill_level_up: "level", rank_up: "level", title_earned: "coin", guild_funds: "coin", boss_appeared: "boss", egg_found: "egg", egg_hatched: "egg",
+      pet_tamed: "egg", boss_defeated: "level", quest_done: "coin", rank_quest_done: "coin", staff_hired: "coin",
+    };
+    let prevFlash = 0, prevMonHp = -1;
     const handle = (events: GameEvent[]) => {
       for (const e of events) {
+        const snd = e.type === "boss_stomp" ? "stomp" : SOUND[e.type];
+        if (snd) sfx(snd);
+        if (e.type === "zone_changed") prevMonHp = -1;
         logAction(e.type, "type" in e ? { ...e } : undefined);
         if (e.type === "monster_killed") { say(`Defeated ${e.name ?? MONSTER.name}: +${e.exp} EXP, +${e.coins} coin`); respawnAt = performance.now() + 4000; }
         if (e.type === "level_up") say(`Level up! Level ${e.level}`);
@@ -123,6 +139,12 @@ export default function Game() {
         const attack = k.has(" ") || touch.current.attack;
         const jump = k.has("w") || k.has("arrowup") || k.has("k") || touch.current.jump;
         handle(step(s, { dx, dy, attack, jump }, dt));
+        if (s.player.atkFlash > prevFlash) sfx("swing");
+        prevFlash = s.player.atkFlash;
+        const monHp = s.monsters.reduce((a, m) => a + m.hp, 0);
+        if (prevMonHp >= 0 && monHp < prevMonHp && s.monsters.length) sfx("hit");
+        prevMonHp = monHp;
+        playArea(areaFor(s.mode, s.zone, s.monsters.some((m) => m.kind === "boss")));
         if (s.monsters.length === 0 && respawnAt && now > respawnAt) { respawnIfEmpty(s); respawnAt = 0; }
         const sp = s.mode === "hall" ? nearbySpot(s.player, s.zone, s.sealed) : null;
         if (sp !== promptRef.current) { promptRef.current = sp; setPrompt(sp); }
@@ -221,6 +243,10 @@ export default function Game() {
         Dying costs 1 coin (or 5 EXP), and sometimes a level [DRAFT chance]. PC: A/D or left/right to move, W/up/K to jump (in fields), Space to attack, 1-8 skills, E to use, T to tame (Tamer weapon equipped, monster below 30% HP). Walk through the east door of the hall to reach the field; walk left in a field to return. {PLACEHOLDER_NOTE}{" "}
         <button className="underline" onClick={() => { resetSave(); stateRef.current = newState(); force((n) => n + 1); }}>Reset save</button>
       </p>
+      <div className="flex flex-wrap gap-2 text-xs">
+        <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { setPrefs({ sound: !getPrefs().sound }); setSound(getPrefs()); }}>Sound: {sound.sound ? "on" : "off"}</button>
+        <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { setPrefs({ music: !getPrefs().music }); setSound(getPrefs()); }}>Music: {sound.music ? "on" : "off"}</button>
+      </div>
     </div>
   );
 }
