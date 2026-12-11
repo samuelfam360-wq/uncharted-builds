@@ -55,6 +55,9 @@ export function migrate(raw: unknown): GameState {
   out.shots = []; // shots in flight are not kept
   out.pets = (s.pets ?? []).map((p) => ({ ...p }));
   out.tamed = s.tamed ?? [];
+  out.eggs = (s.eggs ?? []).map((e) => ({ ...e }));
+  out.eggsGot = s.eggsGot ?? [];
+  out.fieldKills = 0; out.bossTimer = undefined;
   const profs = newProfessions();
   for (const id of Object.keys(profs) as (keyof typeof profs)[]) if (s.professions?.[id]) profs[id] = { ...profs[id], ...s.professions[id] };
   out.professions = profs;
@@ -72,7 +75,7 @@ export function migrate(raw: unknown): GameState {
 
 const SAVED_AT_KEY = "gm-saved-at-v1";
 // Strip what never needs saving (shots in flight hold monster references).
-export const saveJson = (s: GameState) => JSON.stringify({ ...s, shots: [], petPos: undefined, petCd: undefined });
+export const saveJson = (s: GameState) => JSON.stringify({ ...s, shots: [], petPos: undefined, petCd: undefined, fieldKills: undefined, bossTimer: undefined });
 
 export function saveState(s: GameState): void {
   try { const st = store(); st?.setItem(SAVE_KEY, saveJson(s)); st?.setItem(SAVED_AT_KEY, String(Date.now())); } catch { /* storage full or blocked */ }

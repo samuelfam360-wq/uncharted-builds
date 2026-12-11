@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BRIBE_CLERK, BRIBE_CAUGHT_CHANCE, PROFESSIONS, PROF_CAP, profXpNeeded, PROPERTIES, RENT_CAP_HOURS, SEASONAL_TITLES, SEASON_CAP, BOND_HEARTS, TRAIT_COST, BREED_LEVEL, PET_TRAITS, LEARNABLE_TRAITS, PET_LEVEL_CAP, PET_LIMIT, petExpNeeded, APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, SEAL_TEXT, SEALED_DOOR_TEXT, HOLOGRAM_INTRO, PREVIEW_MORE, TIPS, ALLIES, allyRankCost, WIN_TEXT, RANK_NAMES, HIDDEN_TITLES, STAFF, STAFF_EFFECTS, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
+import { BOSSES, BRIBE_CLERK, BRIBE_CAUGHT_CHANCE, PROFESSIONS, PROF_CAP, profXpNeeded, PROPERTIES, RENT_CAP_HOURS, SEASONAL_TITLES, SEASON_CAP, BOND_HEARTS, TRAIT_COST, BREED_LEVEL, PET_TRAITS, LEARNABLE_TRAITS, PET_LEVEL_CAP, PET_LIMIT, petExpNeeded, APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, SEAL_TEXT, SEALED_DOOR_TEXT, HOLOGRAM_INTRO, PREVIEW_MORE, TIPS, ALLIES, allyRankCost, WIN_TEXT, RANK_NAMES, HIDDEN_TITLES, STAFF, STAFF_EFFECTS, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
 import {
-  GRIDS, bribe, bribePrice, canBribe, workShift, profPay, profWait, rentDue, collectRent, buyProperty, sellProperty, flipPrice, seasonLabel, seasonTitleId, rollSeason, petName, heartsOf, traitSlots, knownTraits, activeTraits, learnTrait, toggleTrait, canBreed, breedPets, petBiteSeconds, tryTame, setPetOut, activePet, petDamage, tameHint, hasTamerWeapon, speciesById, MAP_H, MAP_W, SPOT_LABEL, TILE, addTip, allyRankUp, canAllyRankUp, canEnterZone, canFreeMaster, freeMaster, winChecks, canHire, cancelQuest, mergePreview, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, rankQuestKills, activeRankQuest, availableRankQuests, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
+  GRIDS, eggHatchNote, bribe, bribePrice, canBribe, workShift, profPay, profWait, rentDue, collectRent, buyProperty, sellProperty, flipPrice, seasonLabel, seasonTitleId, rollSeason, petName, heartsOf, traitSlots, knownTraits, activeTraits, learnTrait, toggleTrait, canBreed, breedPets, petBiteSeconds, tryTame, setPetOut, activePet, petDamage, tameHint, hasTamerWeapon, speciesById, MAP_H, MAP_W, SPOT_LABEL, TILE, addTip, allyRankUp, canAllyRankUp, canEnterZone, canFreeMaster, freeMaster, winChecks, canHire, cancelQuest, mergePreview, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, rankQuestKills, activeRankQuest, availableRankQuests, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
   type GameEvent, type GameState, type Spot,
 } from "@/game/engine";
 import { loadState, logAction, resetSave, saveState } from "@/game/save";
@@ -83,6 +83,10 @@ export default function Game() {
         if (e.type === "level_up") say(`Level up! Level ${e.level}`);
         if (e.type === "pet_tamed") say(`Tamed a ${e.name}! It joins you as a pet.`);
         if (e.type === "tame_failed") say(e.reason);
+        if (e.type === "boss_appeared") say(`The ground shakes. ${e.name} appears! Jump to dodge its stomp.`);
+        if (e.type === "boss_defeated") say(`${e.name} is defeated!`);
+        if (e.type === "egg_found") say(`You found ${e.name}! Carry it through this field to hatch it (Pets panel).`);
+        if (e.type === "egg_hatched") say(`The egg hatched! A baby ${e.name} joins your pets.`);
         if (e.type === "pet_level_up") say(`Your ${e.name} is now level ${e.level}`);
         if (e.type === "seasonal_earned") say(`Seasonal title earned: ${SEASONAL_TITLES.find((x) => x.id === e.id)?.name}. Claim it online while chances last.`);
         if (e.type === "pet_heart") say(`Your ${e.name} now has ${e.hearts} bond heart${e.hearts === 1 ? "" : "s"}`);
@@ -264,6 +268,9 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }:
         {pick && <p className="mt-2 text-muted">Pick the second parent. {canBreed(s, pick.id, s.pets.find((x) => x.id !== pick.id)?.id ?? pick.id) ?? ""} <button className="underline" onClick={() => setStep(0)}>Cancel</button></p>}
         {out && <p className="mt-2 text-muted">Your {petName(out)} follows you and bites the nearest monster.</p>}
         <p className="mt-2 text-muted">Bond grows from fights while a pet is out and from time out with you; each heart adds 2%, and 3 and 5 hearts open trait slots. Breeding needs two level {BREED_LEVEL} pets; the parents stay and the baby mixes both. [Trait names and effects are DRAFT]</p>
+        <p className="mt-3"><b>Boss eggs</b> <span className="text-muted">(beat a field&apos;s boss within 5 minutes of it appearing to get its egg, once per boss; a boss appears after 10 kills in one visit)</span></p>
+        {s.eggs.length === 0 && <p className="mt-1 text-muted">No eggs yet. {s.eggsGot.length}/{BOSSES.length} found.</p>}
+        {s.eggs.map((e) => <div key={e.boss} className="mt-1 rounded bg-panel-2 px-2 py-1"><span>{BOSSES.find((b) => b.id === e.boss)?.egg}</span> <span className="text-xs text-muted">{eggHatchNote(s, e)}</span></div>)}
         <p className="mt-3"><b>Taming tricks</b> <span className="text-muted">(shown after you tame that kind once)</span></p>
         {["slime", "cave-bat", "mushroom", "apple"].map((id) => <div key={id} className="mt-1 flex justify-between rounded bg-panel-2 px-2 py-1"><span>{speciesById(id).name}</span><span>{tameHint(s, id)}</span></div>)}
         {closeBtn}
@@ -546,8 +553,10 @@ function drawField(ctx: CanvasRenderingContext2D, s: GameState) {
   const t = performance.now() / 1000;
   for (const m of s.monsters) {
     drawMonster(ctx, m.x, m.y, m.kind ?? "normal", t, m.species);
-    ctx.fillStyle = "#400"; ctx.fillRect(m.x - 10, m.y - 24, 20, 3);
-    ctx.fillStyle = "#6c6"; ctx.fillRect(m.x - 10, m.y - 24, 20 * Math.max(0, m.hp) / (m.maxHp ?? MONSTER.hp), 3);
+    const boss = m.kind === "boss", bw = boss ? 48 : 20, by = boss ? m.y - 52 : m.y - 24;
+    ctx.fillStyle = "#400"; ctx.fillRect(m.x - bw / 2, by, bw, boss ? 4 : 3);
+    ctx.fillStyle = boss ? "#e05050" : "#6c6"; ctx.fillRect(m.x - bw / 2, by, bw * Math.max(0, m.hp) / (m.maxHp ?? MONSTER.hp), boss ? 4 : 3);
+    if (boss) { ctx.fillStyle = "#ffd23a"; ctx.font = "bold 10px monospace"; ctx.textAlign = "center"; ctx.fillText(speciesById(m.species).name, m.x, by - 3); ctx.textAlign = "left"; }
   }
   drawPet(ctx, s, t);
   ctx.globalAlpha = p.invuln > 0 && Math.floor(p.invuln * 20) % 2 ? 0.4 : 1;

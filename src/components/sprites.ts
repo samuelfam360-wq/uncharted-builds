@@ -55,6 +55,7 @@ export function drawPlayer(ctx: Ctx, x: number, y: number, fx: number, fy: numbe
 
 // Slice 14 DRAFT monster looks. Only the slime existed before.
 export function drawMonster(ctx: Ctx, x: number, y: number, kind: string, t: number, species?: string) {
+  if (species?.startsWith("boss-")) { drawBoss(ctx, x, y, species, t, kind === "boss" ? 2 : 1); return; }
   if (kind === "normal" && species && species !== "slime") { drawCritter(ctx, x, y, species, t); return; }
   const base = kind === "special" ? "#e8a020" : kind === "exam" ? "#a04ee0" : "#6ac84a";
   const dark = kind === "special" ? "#a06a10" : kind === "exam" ? "#6a2a9a" : "#3a8a2a";
@@ -134,4 +135,26 @@ export function drawFieldTile(ctx: Ctx, ch: string, x: number, y: number, T: num
 export function drawGuildDoor(ctx: Ctx, groundTop: number) {
   px(ctx, "#3a3f4b", 0, groundTop - 72, 22, 72);
   px(ctx, "#6a4420", 4, groundTop - 64, 14, 64); px(ctx, "#8a5a2a", 6, groundTop - 60, 10, 58); px(ctx, "#ffd84a", 13, groundTop - 32, 2, 3);
+}
+
+// Slice 24 bosses: the field's own monster drawn big, with a gold crown and a boss-only detail.
+const BOSS_LOOK: Record<string, string> = { "boss-coo": "slime", "boss-gloom": "cave-bat", "boss-monarch": "apple" };
+export function drawBoss(ctx: Ctx, x: number, y: number, species: string, t: number, scale: number) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(scale, scale);
+  const look = BOSS_LOOK[species] ?? "slime";
+  if (look === "slime") {
+    drawMonster(ctx, 0, 0, "normal", t, "slime");
+    px(ctx, "#cfd6e0", -10, -2, 4, 3); px(ctx, "#cfd6e0", 6, -2, 4, 3); // pigeon wings
+    px(ctx, "#f0a020", -2, 0, 4, 2); // beak
+  } else if (look === "cave-bat") {
+    drawMonster(ctx, 0, 0, "normal", t, "cave-bat");
+    px(ctx, "#e0303a", -4, -7, 2, 2); px(ctx, "#e0303a", 2, -7, 2, 2); // red eyes
+  } else {
+    drawMonster(ctx, 0, 0, "normal", t, "apple");
+    px(ctx, "#5a1a6a", -12, 0, 3, 8); px(ctx, "#5a1a6a", 9, 0, 3, 8); // royal cape
+  }
+  const bob = Math.round(Math.sin(t * 6) * 1.5);
+  px(ctx, "#ffd23a", -7, -20 + bob, 14, 3); px(ctx, "#ffd23a", -7, -23 + bob, 3, 3); px(ctx, "#ffd23a", -2, -24 + bob, 4, 4); px(ctx, "#ffd23a", 4, -23 + bob, 3, 3);
+  px(ctx, "#e0303a", -1, -22 + bob, 2, 2); // crown jewel
+  ctx.restore();
 }
