@@ -376,7 +376,7 @@ function ledge(ctx: Ctx, img: HTMLImageElement, x: number, y: number, w: number,
   px(ctx, under[0], x - 1, y + 1, w + 2, ih + 9);
   px(ctx, under[1], x, y + ih - 2, w, 8);
   px(ctx, under[2], x, y + ih + 4, w, 2);
-  for (let i = 6; i < w - 4; i += 11) px(ctx, zone === 1 ? "#7fe0f0" : "#3b6a4a", x + i, y + ih + 6, 1, 3 + (i % 4));
+  for (let i = 6; i < w - 4; i += 11) px(ctx, zone === 1 ? "#7fe0f0" : zone === 2 ? "#8a3a4a" : "#3b6a4a", x + i, y + ih + 6, 1, 3 + (i % 4));
   ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, ih); ctx.clip();
   for (let i = 0; i < w; i += img.width / S) ctx.drawImage(img, x + i, y, img.width / S, ih);
   ctx.restore();

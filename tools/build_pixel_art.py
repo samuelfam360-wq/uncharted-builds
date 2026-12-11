@@ -132,7 +132,7 @@ def ground(name, post=None):
 
 ground("meadow")
 ground("cave", lambda im: ImageOps.colorize(ImageOps.autocontrast(im.convert("L")), black=(30, 22, 58), mid=(92, 74, 150), white=(206, 190, 250)))
-ground("orchard", lambda im: shift(im, hue=-0.12, sat=1.0, val=0.7))
+ground("orchard", lambda im: ImageOps.colorize(ImageOps.autocontrast(im.convert("L")), black=(30, 12, 24), mid=(112, 56, 66), white=(222, 156, 128)))
 
 with open(os.path.join(OUT, "anchors.json"), "w") as f:
     json.dump(anchors, f, indent=0, sort_keys=True)
