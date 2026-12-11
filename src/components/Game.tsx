@@ -10,8 +10,11 @@ import { loadState, logAction, resetSave, saveState } from "@/game/save";
 import { newState } from "@/game/engine";
 import CloudBar from "./CloudBar";
 import { getPrefs, loadPrefs, playArea, setPrefs, sfx, unlockAudio } from "./audio";
+import { cloud } from "@/game/cloud";
+import { COOP_SEND_MS, PARTY_BONUS, channelName, cleanName, livePeers, parsePeer, partyMult, roomCode, samePlace, type Peer } from "@/game/coop";
+import type { RealtimeChannel } from "@supabase/supabase-js";
 import { areaFor, type SfxName } from "@/game/music";
-import { ART_SCALE, artReady, drawFieldArt, drawHallArt, loadArt } from "./art";
+import { ART_SCALE, artReady, drawFieldArt, drawHallArt, drawPartners, heroClass, loadArt } from "./art";
 import { drawFieldBackdrop, drawFieldTile, drawGuildDoor, drawMonster, drawPlayer, drawTile } from "./sprites";
 import { FIELDS, FIELD_PX_W, FIELD_H, FTILE, GROUND_TOP, fieldTile } from "@/game/field";
 
@@ -46,7 +49,40 @@ export default function Game() {
   const [touchMode, setTouchMode] = useState<TouchMode>("auto");
   const knobRef = useRef<HTMLDivElement>(null);
   const [started, setStarted] = useState(false);
+  // Slice 30: co-op room (Supabase Realtime broadcast)
+  const coop = useRef<{ ch: RealtimeChannel | null; id: string; peers: Map<string, Peer>; sentAt: number; name: string }>({ ch: null, id: "", peers: new Map(), sentAt: 0, name: "" });
+  const [coopRoom, setCoopRoom] = useState<string | null>(null);
+  const [coopForm, setCoopForm] = useState({ name: "", room: "" });
+  const [coopNames, setCoopNames] = useState<string[]>([]);
+  const [coopMsg, setCoopMsg] = useState("");
   const startedRef = useRef(false);
+  const leaveCoop = useCallback(() => {
+    const co = coop.current;
+    if (co.ch) void cloud()?.removeChannel(co.ch);
+    co.ch = null; co.peers.clear(); setCoopRoom(null); setCoopNames([]); setCoopMsg("");
+  }, []);
+  const joinCoop = useCallback((rawName: string, rawRoom: string) => {
+    const c = cloud();
+    if (!c) return;
+    leaveCoop();
+    const co = coop.current, code = roomCode(rawRoom);
+    co.id = co.id || Math.random().toString(36).slice(2, 12);
+    co.name = cleanName(rawName);
+    try { localStorage.setItem("guild-master-coop", JSON.stringify({ name: co.name, room: code })); } catch { /* private mode */ }
+    const ch = c.channel(channelName(code), { config: { broadcast: { self: false } } });
+    ch.on("broadcast", { event: "pos" }, ({ payload }) => { const p = parsePeer(payload, co.id, Date.now()); if (p) co.peers.set(p.id, p); });
+    ch.subscribe((status) => {
+      if (status === "SUBSCRIBED") { setCoopMsg(""); logAction("coop_join", { room: code }); }
+      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") setCoopMsg("Could not reach the co-op server. Your game keeps going on its own; try again in a moment.");
+    });
+    co.ch = ch; setCoopRoom(code);
+  }, [leaveCoop]);
+  useEffect(() => {
+    if (!coopRoom) return;
+    const t = setInterval(() => setCoopNames(livePeers(coop.current.peers, Date.now()).map((p) => p.name)), 1000);
+    return () => clearInterval(t);
+  }, [coopRoom]);
+  useEffect(() => () => leaveCoop(), [leaveCoop]);
   const start = useCallback(() => { if (startedRef.current) return; startedRef.current = true; unlockAudio(); sfx("level"); setStarted(true); logAction("title_start"); }, []);
   const say = useCallback((t: string) => {
     setToast(t);
@@ -60,6 +96,7 @@ export default function Game() {
   useEffect(() => {
     stateRef.current = loadState();
     setSound(loadPrefs());
+    try { const c = JSON.parse(localStorage.getItem("guild-master-coop") ?? "{}"); setCoopForm({ name: String(c.name ?? ""), room: String(c.room ?? "") }); } catch { /* none saved */ }
     try { const t = localStorage.getItem(TOUCH_PREF); if (t === "on" || t === "off" || t === "auto") setTouchMode(t); } catch { /* private mode */ }
     logAction("session_start");
     const wake = () => unlockAudio();
@@ -82,6 +119,7 @@ export default function Game() {
     let raf = 0, last = performance.now(), respawnAt = 0;
     loadArt();
     const down = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return; // typing a name or email
       const k = e.key.toLowerCase();
       if (!startedRef.current) { if (k === "enter" || k === " ") { e.preventDefault(); start(); } return; }
       if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) e.preventDefault();
@@ -150,7 +188,13 @@ export default function Game() {
         dx += touch.current.dx; dy += touch.current.dy;
         const attack = k.has(" ") || touch.current.attack;
         const jump = k.has("w") || k.has("arrowup") || k.has("k") || touch.current.jump;
+        const co = coop.current, live = co.ch ? livePeers(co.peers, Date.now()) : [];
+        s.partyMult = partyMult(live, s.mode, s.zone, s.player.x);
         handle(step(s, { dx, dy, attack, jump }, dt));
+        if (co.ch && now - co.sentAt > COOP_SEND_MS) {
+          co.sentAt = now;
+          void co.ch.send({ type: "broadcast", event: "pos", payload: { id: co.id, name: co.name, x: Math.round(s.player.x), y: Math.round(s.player.y), zone: s.zone, mode: s.mode, face: s.player.facing.x < 0 ? -1 : 1, cls: heroClass(s), atk: s.player.atkFlash > 0 } });
+        }
         if (s.player.atkFlash > prevFlash) sfx("swing");
         prevFlash = s.player.atkFlash;
         const monHp = s.monsters.reduce((a, m) => a + m.hp, 0);
@@ -164,6 +208,11 @@ export default function Game() {
       ctx.setTransform(ART_SCALE, 0, 0, ART_SCALE, 0, 0);
       ctx.imageSmoothingEnabled = false;
       draw(ctx, s);
+      if (coop.current.ch && artReady()) {
+        const here = livePeers(coop.current.peers, Date.now()).filter((p) => samePlace(p, s.mode, s.zone));
+        const camX = s.mode === "field" ? Math.max(0, Math.min(FIELD_PX_W - W, s.player.x - W / 2)) : 0;
+        drawPartners(ctx, here, s.mode === "field", camX);
+      }
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
@@ -254,6 +303,22 @@ export default function Game() {
             onPointerCancel={() => (touch.current.attack = false)}
           >Attack</button>
         </div>
+      </div>
+      <div className="rounded bg-panel p-2 text-xs">
+        <b>Co-op</b> <span className="text-muted">(two players in one room see each other in the hall and fields; fighting near your partner gives +{Math.round(PARTY_BONUS * 100)}% EXP and coins [DRAFT]. Each of you fights your own monsters for now.)</span>
+        {coopRoom ? (
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <span>Room <b>{coopRoom}</b> · {coopNames.length ? `with ${coopNames.join(", ")}` : "waiting for a partner to join this room code"}</span>
+            <button className="rounded bg-panel-2 px-2 py-1" onClick={leaveCoop}>Leave</button>
+          </div>
+        ) : (
+          <div className="mt-1 flex flex-wrap gap-2">
+            <input className="w-32 rounded bg-panel-2 px-2 py-1" placeholder="your name" maxLength={16} value={coopForm.name} onChange={(e) => setCoopForm({ ...coopForm, name: e.target.value })} />
+            <input className="w-28 rounded bg-panel-2 px-2 py-1 uppercase" placeholder="room code" maxLength={8} value={coopForm.room} onChange={(e) => setCoopForm({ ...coopForm, room: e.target.value })} />
+            <button className="rounded bg-gold px-2 py-1 text-ink" onClick={() => joinCoop(coopForm.name, coopForm.room)}>Join co-op</button>
+          </div>
+        )}
+        {coopMsg && <p className="mt-1 text-blood">{coopMsg}</p>}
       </div>
       <CloudBar getState={getState} replaceState={replaceState} commit={commit} />
       <p className="text-xs text-muted">

@@ -99,7 +99,7 @@ export type GameState = {
   professions: Record<ProfessionId, ProfessionState>;
   eggs: { boss: string; carried: number }[]; // boss eggs you carry (seconds carried through the boss's field)
   eggsGot: string[]; // bosses whose egg you have had (one egg per boss)
-  fieldKills?: number; // kills this visit (a boss appears at BOSS_SUMMON_KILLS); not saved
+  fieldKills?: number; partyMult?: number; // kills this visit (a boss appears at BOSS_SUMMON_KILLS); not saved
   bossTimer?: number; // seconds since this visit's boss appeared; not saved
   properties: Record<string, { rentFrom: number }>; // owned properties and when their unpaid rent started
   tamed: string[]; // species tamed at least once (their hidden condition is then shown)
@@ -551,9 +551,11 @@ function settle(s: GameState, ev: GameEvent[]) {
       bossKillCheck(s, dm, ev);
       const zm = 1 + s.zone; // placeholder: deeper zones pay more
       const sp = speciesOf(dm);
-      const coins = sp.coins * zm + (hasStaff(s, "pet-keeper") ? PET_KEEPER_COINS : 0);
-      ev.push({ type: "monster_killed", exp: sp.exp * zm, coins, name: sp.name });
-      gain(s, sp.exp * zm, coins, ev);
+      const pm = s.partyMult ?? 1; // slice 30: co-op partner nearby
+      const coins = Math.round((sp.coins * zm + (hasStaff(s, "pet-keeper") ? PET_KEEPER_COINS : 0)) * pm);
+      const exp = Math.round(sp.exp * zm * pm);
+      ev.push({ type: "monster_killed", exp, coins, name: sp.name });
+      gain(s, exp, coins, ev);
       seasonCount(s, "kills", ev);
       petGain(s, sp.exp * zm, dm.kind === "special" || dm.kind === "exam" || dm.kind === "boss", ev);
       progressQuest(s, dm, ev);
