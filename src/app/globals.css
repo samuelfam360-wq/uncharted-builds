@@ -88,8 +88,12 @@ body {
 .game-ui { -webkit-touch-callout: none; }
 .game-ui .touch-pad button { touch-action: manipulation; }
 /* Phones held sideways: keep the whole field on screen and float the controls over the sides. */
-@media (orientation: landscape) and (max-height: 520px) {
+@media (orientation: landscape) and (max-height: 640px) {
   .game-ui canvas { max-height: 86vh; width: auto; margin-inline: auto; display: block; }
   .game-ui .touch-pad { position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 20; pointer-events: none; }
   .game-ui .touch-pad > * { pointer-events: auto; }
 }
+
+/* Slice 29: title screen logo */
+.title-logo { font-family: "Pixelify Sans", ui-rounded, system-ui, sans-serif; font-weight: 700; text-shadow: 0 4px 0 #6b2d1a, 0 8px 0 #0c0818, 0 0 32px rgba(255, 196, 80, 0.45); }
+.title-screen { background-image: radial-gradient(ellipse at 50% 35%, rgba(140, 90, 255, 0.35), transparent 60%); }

@@ -2,8 +2,8 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Uncharted Builds",
-  description: "An RPG where the game watches how you play and rewards your habits with hidden skills.",
+  title: "Rank F Rising",
+  description: "Rank F Rising: rebuild a fallen guild, climb from Rank F to SSS and unseal the Guild Master.",
 };
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#0c0818" };
