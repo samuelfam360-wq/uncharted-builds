@@ -1,5 +1,5 @@
 import { FIELD_PX_W, FIELD_START, FIELD_SPEED, FTILE, GRAVITY, GROUND_TOP, JUMP_V, MAX_FALL, MH, MW, PH, PW, SPAWN_COLS, SPECIAL_COL, isFloor, tileAtPx } from "./field";
-import { ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, RANK_QUEST, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SKILL_UNLOCK_MASTERY, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
+import { ACCOUNTANT_MULT, BOARD_MANAGER_COINS, COOK_MAX_HP, FRONT_DESK_KILL_CUT, PET_KEEPER_COINS, ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, RANK_QUEST, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SKILL_UNLOCK_MASTERY, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
 
 export const TILE = 32;
 export const MAP_W = 20;
@@ -398,8 +398,9 @@ function settle(s: GameState, ev: GameEvent[]) {
     s.monsters = s.monsters.filter((m) => m.hp > 0);
     for (const dm of dead) {
       const zm = 1 + s.zone; // placeholder: deeper zones pay more
-      ev.push({ type: "monster_killed", exp: MONSTER.exp * zm, coins: MONSTER.coins * zm });
-      gain(s, MONSTER.exp * zm, MONSTER.coins * zm, ev);
+      const coins = MONSTER.coins * zm + (hasStaff(s, "pet-keeper") ? PET_KEEPER_COINS : 0);
+      ev.push({ type: "monster_killed", exp: MONSTER.exp * zm, coins });
+      gain(s, MONSTER.exp * zm, coins, ev);
       progressQuest(s, dm.kind ?? "normal", ev);
       if (s.flags.questTaken && !s.flags.questDone) {
         s.flags.questDone = true;
@@ -498,7 +499,10 @@ function progressQuest(s: GameState, kind: MonsterKind, ev: GameEvent[]) {
   if (!a) return;
   if (a.type === "rank") {
     a.kills += 1;
-    if (a.kills >= RANK_QUEST.kills) { s.rankProgress.quests += 1; s.active = null; ev.push({ type: "rank_quest_done" }); addFunds(s, FUNDS_PER_QUEST.rank, ev); }
+    if (a.kills >= rankQuestKills(s)) {
+      s.rankProgress.quests += 1; s.active = null; ev.push({ type: "rank_quest_done" }); addFunds(s, FUNDS_PER_QUEST.rank, ev);
+      if (hasStaff(s, "quest-board-manager")) gain(s, 0, BOARD_MANAGER_COINS, ev);
+    }
   } else if (a.type === "special" && kind === "special") {
     s.rankProgress.special = true; s.active = null; ev.push({ type: "special_done" }); addFunds(s, FUNDS_PER_QUEST.special, ev);
   } else if (a.type === "exam" && kind === "exam") {
@@ -538,7 +542,8 @@ export function rankUp(s: GameState): GameEvent[] {
 
 // ---- guild rebuild ----
 // Guild funds are separate from player coins (decided). The guild takes a cut of finished quests.
-function addFunds(s: GameState, amount: number, ev: GameEvent[]) {
+function addFunds(s: GameState, base: number, ev: GameEvent[]) {
+  const amount = hasStaff(s, "accountant") ? Math.ceil(base * ACCOUNTANT_MULT) : base;
   s.guildFunds += amount;
   ev.push({ type: "guild_funds", amount });
 }
@@ -551,8 +556,12 @@ export function hireStaff(s: GameState, id: string): GameEvent[] {
   if (!canHire(s, id)) return [];
   s.guildFunds -= STAFF.find((x) => x.id === id)!.cost;
   s.staff.push(id);
+  if (id === "cook") { s.player.maxHp += COOK_MAX_HP; s.player.hp += COOK_MAX_HP; }
   return [{ type: "staff_hired", id }];
 }
+// Staff effects (Claude's DRAFT; see STAFF_EFFECTS in content.ts).
+export const hasStaff = (s: GameState, id: string) => s.staff.includes(id);
+export const rankQuestKills = (s: GameState) => Math.max(1, RANK_QUEST.kills - (hasStaff(s, "front-desk") ? FRONT_DESK_KILL_CUT : 0));
 export const guildProgress = (s: GameState) => s.staff.length / STAFF.length;
 // Allies start at the seal rank (the top 3 A-ranks are you and your 2 allies) and are ranked up with guild funds.
 export function initAllies(s: GameState) {
