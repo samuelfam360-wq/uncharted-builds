@@ -634,3 +634,25 @@ export function drawHud(ctx: Ctx, s: GameState, W: number, H: number, place: str
   if (pet) drawText(ctx, `Pet Lv ${pet.level}`, 530, y + 7, "#ffb0d8");
   drawText(ctx, `Funds ${s.guildFunds}`, 530, y + 16, "#9ef0c0");
 }
+
+// ---------- slice 30: co-op partners ----------
+export type PartnerDraw = { name: string; x: number; y: number; face: number; cls: string; atk: boolean };
+/** Partners in the same place, drawn slightly see-through with their name over them. camX is 0 in the hall. */
+export function drawPartners(ctx: Ctx, peers: PartnerDraw[], field: boolean, camX: number) {
+  if (!peers.length) return;
+  ctx.save(); ctx.translate(-snap(camX), 0);
+  for (const p of peers) {
+    const bottom = field ? p.y + PH : p.y + 14, k = field ? 1 : 0.8;
+    const cls = imgs[`hero-${p.cls}-idle`] ? p.cls : "free";
+    const pose = p.atk ? "attack" : "idle";
+    px(ctx, "rgba(20,10,40,0.35)", snap(p.x - 11), snap(bottom - 1), 22, 3);
+    glow(ctx, p.x, bottom - 20, 28, "255,190,90", 0.16);
+    ctx.globalAlpha = 0.85;
+    const { top } = sprite(ctx, `hero-${cls}-${pose}`, p.x, bottom + 1, p.face < 0, k);
+    ctx.globalAlpha = 1;
+    const label = p.name.toUpperCase(), w = textWidth(label);
+    px(ctx, "rgba(12,8,24,0.75)", snap(p.x - w / 2 - 2), snap(top - 9), w + 4, 8);
+    drawText(ctx, label, snap(p.x - w / 2), snap(top - 8), "#ffd27a");
+  }
+  ctx.restore();
+}
