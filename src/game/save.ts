@@ -59,8 +59,17 @@ export function migrate(raw: unknown): GameState {
   return out;
 }
 
+const SAVED_AT_KEY = "gm-saved-at-v1";
+// Strip what never needs saving (shots in flight hold monster references).
+export const saveJson = (s: GameState) => JSON.stringify({ ...s, shots: [] });
+
 export function saveState(s: GameState): void {
-  try { store()?.setItem(SAVE_KEY, JSON.stringify(s)); } catch { /* storage full or blocked */ }
+  try { const st = store(); st?.setItem(SAVE_KEY, saveJson(s)); st?.setItem(SAVED_AT_KEY, String(Date.now())); } catch { /* storage full or blocked */ }
+}
+
+export function localSavedAt(): number | null {
+  const v = Number(store()?.getItem(SAVED_AT_KEY));
+  return Number.isFinite(v) && v > 0 ? v : null;
 }
 
 export function resetSave(): void {
