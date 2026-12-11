@@ -8,6 +8,7 @@ import {
 } from "@/game/engine";
 import { loadState, logAction, resetSave, saveState } from "@/game/save";
 import { newState } from "@/game/engine";
+import CloudBar from "./CloudBar";
 import { drawFieldBackdrop, drawFieldTile, drawGuildDoor, drawMonster, drawPlayer, drawTile } from "./sprites";
 import { FIELDS, FIELD_PX_W, FIELD_H, FTILE, GROUND_TOP, fieldTile } from "@/game/field";
 
@@ -38,6 +39,8 @@ export default function Game() {
     toastTimer.current = setTimeout(() => setToast(""), 3000);
   }, []);
   const commit = useCallback(() => { if (stateRef.current) saveState(stateRef.current); force((n) => n + 1); }, []);
+  const getState = useCallback(() => stateRef.current, []);
+  const replaceState = useCallback((ns: GameState) => { stateRef.current = ns; setPanel(null); force((n) => n + 1); }, [setPanel]);
 
   useEffect(() => {
     stateRef.current = loadState();
@@ -194,6 +197,7 @@ export default function Game() {
           >Attack</button>
         </div>
       </div>
+      <CloudBar getState={getState} replaceState={replaceState} />
       <p className="text-xs text-muted">
         Dying costs 1 coin (or 5 EXP), and sometimes a level [DRAFT chance]. PC: A/D or left/right to move, W/up/K to jump (in fields), Space to attack, 1-8 skills, E to use. Walk through the east door of the hall to reach the field; walk left in a field to return. {PLACEHOLDER_NOTE}{" "}
         <button className="underline" onClick={() => { resetSave(); stateRef.current = newState(); force((n) => n + 1); }}>Reset save</button>
