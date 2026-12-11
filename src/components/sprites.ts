@@ -53,7 +53,9 @@ export function drawPlayer(ctx: Ctx, x: number, y: number, fx: number, fy: numbe
   px(ctx, "#333", x - 5, y + 9, 4, 3); px(ctx, "#333", x + 1, y + 9, 4, 3); // boots
 }
 
-export function drawMonster(ctx: Ctx, x: number, y: number, kind: string, t: number) {
+// Slice 14 DRAFT monster looks. Only the slime existed before.
+export function drawMonster(ctx: Ctx, x: number, y: number, kind: string, t: number, species?: string) {
+  if (kind === "normal" && species && species !== "slime") { drawCritter(ctx, x, y, species, t); return; }
   const base = kind === "special" ? "#e8a020" : kind === "exam" ? "#a04ee0" : "#6ac84a";
   const dark = kind === "special" ? "#a06a10" : kind === "exam" ? "#6a2a9a" : "#3a8a2a";
   const bob = Math.round(Math.sin(t * 6 + x) * 1.5), big = kind === "normal" ? 0 : 3;
@@ -64,6 +66,28 @@ export function drawMonster(ctx: Ctx, x: number, y: number, kind: string, t: num
   px(ctx, "#fff", x - 6, y - 4 + bob, 4, 4); px(ctx, "#fff", x + 2, y - 4 + bob, 4, 4);
   px(ctx, "#111", x - 5, y - 3 + bob, 2, 2); px(ctx, "#111", x + 3, y - 3 + bob, 2, 2);
   if (kind !== "normal") { px(ctx, "#ffe14a", x - 6, y - 15 + bob - big, 12, 3); px(ctx, "#ffe14a", x - 6, y - 18 + bob - big, 3, 3); px(ctx, "#ffe14a", x + 3, y - 18 + bob - big, 3, 3); } // little crown
+}
+
+function drawCritter(ctx: Ctx, x: number, y: number, species: string, t: number) {
+  const bob = Math.round(Math.sin(t * 6 + x) * 1.5);
+  px(ctx, "rgba(0,0,0,0.3)", x - 10, y + 8, 20, 4);
+  if (species === "cave-bat") {
+    const flap = Math.sin(t * 18 + x) > 0 ? -4 : 2;
+    px(ctx, "#4a3a5a", x - 16, y - 8 + flap + bob, 10, 5); px(ctx, "#4a3a5a", x + 6, y - 8 + flap + bob, 10, 5); // wings
+    px(ctx, "#5e4a70", x - 6, y - 10 + bob, 12, 12); // body
+    px(ctx, "#5e4a70", x - 6, y - 14 + bob, 3, 4); px(ctx, "#5e4a70", x + 3, y - 14 + bob, 3, 4); // ears
+    px(ctx, "#ffe14a", x - 4, y - 7 + bob, 2, 2); px(ctx, "#ffe14a", x + 2, y - 7 + bob, 2, 2);
+  } else if (species === "mushroom") {
+    px(ctx, "#e8dcc0", x - 5, y - 2, 10, 10); // stem
+    px(ctx, "#c8423a", x - 12, y - 12 + bob, 24, 10); px(ctx, "#c8423a", x - 8, y - 15 + bob, 16, 3); // cap
+    px(ctx, "#fff", x - 8, y - 11 + bob, 3, 3); px(ctx, "#fff", x + 4, y - 13 + bob, 3, 3);
+    px(ctx, "#111", x - 3, y + 1, 2, 2); px(ctx, "#111", x + 2, y + 1, 2, 2); px(ctx, "#111", x - 3, y - 1, 7, 1); // angry brow
+  } else {
+    px(ctx, "#a82a2a", x - 10, y - 8 + bob, 20, 16); px(ctx, "#a82a2a", x - 7, y - 11 + bob, 14, 3); // apple
+    px(ctx, "#6a4a2a", x - 1, y - 15 + bob, 2, 4); px(ctx, "#4a8a3a", x + 1, y - 15 + bob, 5, 2); // stalk and leaf
+    px(ctx, "#9aa0aa", x - 10, y - 6 + bob, 20, 4); // little helmet visor
+    px(ctx, "#111", x - 5, y - 5 + bob, 3, 2); px(ctx, "#111", x + 2, y - 5 + bob, 3, 2);
+  }
 }
 
 // ---- side-scrolling field art (placeholder pixel look) ----

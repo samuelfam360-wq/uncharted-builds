@@ -1,5 +1,5 @@
 import { FIELD_PX_W, FIELD_START, FIELD_SPEED, FTILE, GRAVITY, GROUND_TOP, JUMP_V, MAX_FALL, MH, MW, PH, PW, SPAWN_COLS, SPECIAL_COL, isFloor, tileAtPx } from "./field";
-import { HIDDEN_TITLES, SLIME_MERCY_DEATHS, SLIME_MERCY_MISS, LAST_BREATH_DAMAGE, JUNK_CONNOISSEUR_DAMAGE, LEVEL_LOSS_CHANCE, ACCOUNTANT_MULT, BOARD_MANAGER_COINS, COOK_MAX_HP, FRONT_DESK_KILL_CUT, PET_KEEPER_COINS, ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, RANK_QUEST, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SKILL_UNLOCK_MASTERY, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
+import { RANK_QUESTS, SPECIES, ZONE_SPECIES, SKILL2_DAMAGE_MULT, HIDDEN_TITLES, SLIME_MERCY_DEATHS, SLIME_MERCY_MISS, LAST_BREATH_DAMAGE, JUNK_CONNOISSEUR_DAMAGE, LEVEL_LOSS_CHANCE, ACCOUNTANT_MULT, BOARD_MANAGER_COINS, COOK_MAX_HP, FRONT_DESK_KILL_CUT, PET_KEEPER_COINS, ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
 
 export const TILE = 32;
 export const MAP_W = 20;
@@ -40,7 +40,7 @@ export const SPOT_LABEL: Record<Spot, string> = {
 
 export type MonsterKind = "normal" | "special" | "exam";
 export type Monster = { x: number; y: number; hp: number; maxHp?: number; kind?: MonsterKind; hitCd: number; dir?: number; species?: string };
-export type ActiveQuest = { type: "rank"; kills: number } | { type: "special" } | { type: "exam" };
+export type ActiveQuest = { type: "rank"; kills: number; questId?: string } | { type: "special" } | { type: "exam" };
 export type RankProgress = { quests: number; special: boolean; exam: boolean };
 export type Player = {
   x: number; y: number; hp: number; maxHp: number;
@@ -84,7 +84,7 @@ export type GameState = {
   monsters: Monster[];
 };
 export type GameEvent =
-  | { type: "monster_killed"; exp: number; coins: number }
+  | { type: "monster_killed"; exp: number; coins: number; name?: string }
   | { type: "player_hit"; amount: number }
   | { type: "player_died"; lost: "coin" | "exp" | "nothing"; levelLost?: boolean }
   | { type: "level_up"; level: number }
@@ -153,9 +153,8 @@ export function gainMastery(s: GameState, id: MasteryId, xp: number, ev: GameEve
     m.xp -= masteryXpNeeded(m.level);
     m.level += 1;
     ev.push({ type: "mastery_level_up", mastery: id, level: m.level });
-    if (m.level === SKILL_UNLOCK_MASTERY) {
-      const sk = SKILLS.find((x) => x.mastery === id);
-      if (sk && !s.skills[sk.id]) { s.skills[sk.id] = { level: 1, xp: 0 }; ev.push({ type: "skill_unlocked", id: sk.id }); }
+    for (const sk of SKILLS) {
+      if (sk.mastery === id && sk.unlockAt === m.level && !s.skills[sk.id]) { s.skills[sk.id] = { level: 1, xp: 0 }; ev.push({ type: "skill_unlocked", id: sk.id }); }
     }
     if (m.level === MASTERY_TITLE_LEVEL) {
       const t = BASIC_TITLES.find((x) => x.mastery === id);
@@ -179,13 +178,20 @@ export function equipTitle(s: GameState, id: string | null): boolean {
 // Monsters for a field. An active special or exam quest adds its monster to the first zone's field.
 export function spawnMonsters(zone = 0, active: ActiveQuest | null = null): Monster[] {
   const z = ZONES[zone] ?? ZONES[0];
-  const hp = MONSTER.hp * z.hpMult;
   const cols = SPAWN_COLS[zone] ?? SPAWN_COLS[0];
-  const out: Monster[] = cols.slice(0, z.monsters).map((c) => ({ x: c * FTILE + 16, y: GROUND_TOP - MH, hp, maxHp: hp, kind: "normal" as MonsterKind, hitCd: 0, dir: -1 }));
+  const kinds = ZONE_SPECIES[zone] ?? ZONE_SPECIES[0];
+  const out: Monster[] = cols.slice(0, z.monsters).map((c, i) => {
+    const sp = speciesById(kinds[i % kinds.length]);
+    const hp = Math.max(1, Math.round(MONSTER.hp * z.hpMult * sp.hpMult));
+    return { x: c * FTILE + 16, y: GROUND_TOP - MH, hp, maxHp: hp, kind: "normal" as MonsterKind, hitCd: 0, dir: -1, species: sp.id };
+  });
   if (zone === 0 && active?.type === "special") out.push({ x: SPECIAL_COL * FTILE, y: GROUND_TOP - MH, hp: MONSTER.hp * SPECIAL_HP_MULT, maxHp: MONSTER.hp * SPECIAL_HP_MULT, kind: "special", hitCd: 0, dir: -1 });
   if (zone === 0 && active?.type === "exam") out.push({ x: SPECIAL_COL * FTILE, y: GROUND_TOP - MH, hp: MONSTER.hp * EXAM_HP_MULT, maxHp: MONSTER.hp * EXAM_HP_MULT, kind: "exam", hitCd: 0, dir: -1 });
   return out;
 }
+
+export const speciesById = (id: string | undefined) => SPECIES.find((x) => x.id === (id ?? "slime")) ?? SPECIES[0];
+export const speciesOf = (m: Monster) => speciesById(m.species);
 
 export function tileAt(px: number, py: number, zone = 0): string {
   const c = Math.floor(px / TILE), r = Math.floor(py / TILE);
@@ -243,8 +249,9 @@ export type SkillView = { id: string; name: string; mastery: MasteryId | null; p
 export function skillBar(s: GameState): SkillView[] {
   const out: SkillView[] = [];
   for (const { weapon } of equippedWeapons(s)) {
-    const sk = SKILLS.find((x) => x.mastery === weapon.mastery);
-    if (sk && s.skills[sk.id] && !out.some((o) => o.id === sk.id)) out.push({ id: sk.id, name: sk.name, mastery: sk.mastery });
+    for (const sk of SKILLS) {
+      if (sk.mastery === weapon.mastery && s.skills[sk.id] && !out.some((o) => o.id === sk.id)) out.push({ id: sk.id, name: sk.name, mastery: sk.mastery });
+    }
   }
   for (const c of s.combined) out.push({ id: c.id, name: c.name, mastery: null, parts: c.parts });
   return out.slice(0, 8);
@@ -254,7 +261,8 @@ function baseSkillPower(s: GameState, skillId: string): { damage: number; range:
   const sk = SKILLS.find((x) => x.id === skillId)!;
   const w = JUNK_WEAPONS.find((x) => x.mastery === sk.mastery)!;
   const lvl = s.skills[skillId]?.level ?? 1;
-  return { damage: Math.max(1, Math.round(w.damage * SKILL_DAMAGE_MULT * (1 + SKILL_BONUS_PER_LEVEL * (lvl - 1)))), range: w.range * 1.2 };
+  const mult = sk.tier === 2 ? SKILL2_DAMAGE_MULT : SKILL_DAMAGE_MULT;
+  return { damage: Math.max(1, Math.round(w.damage * mult * (1 + SKILL_BONUS_PER_LEVEL * (lvl - 1)))), range: w.range * (sk.tier === 2 ? 1.5 : 1.2) };
 }
 
 export function skillPower(s: GameState, id: string): { damage: number; range: number } | null {
@@ -363,7 +371,7 @@ function monsterHitsPlayer(s: GameState, m: Monster, ev: GameEvent[]) {
   m.hitCd = 0.8; p.invuln = 0.6;
   const species = m.species ?? "slime";
   if (species === "slime" && s.equippedTitle === "hidden-slime-mercy" && rand() < SLIME_MERCY_MISS) return;
-  const dmg = m.kind === "exam" ? EXAM_DAMAGE : MONSTER.damage;
+  const dmg = m.kind === "exam" ? EXAM_DAMAGE : speciesOf(m).damage;
   p.hp -= dmg; s.stats.lastHitBy = species;
   ev.push({ type: "player_hit", amount: dmg });
 }
@@ -425,7 +433,8 @@ export function step(s: GameState, input: Input, dt: number): GameEvent[] {
     m.hitCd = Math.max(0, m.hitCd - dt);
     const d = dist(m, p);
     if (m.hp > 0 && d < 160 && d > 12) {
-      const mx = m.x + ((p.x - m.x) / d) * MONSTER.speed * dt, my = m.y + ((p.y - m.y) / d) * MONSTER.speed * dt;
+      const sp = MONSTER.speed * speciesOf(m).speedMult;
+      const mx = m.x + ((p.x - m.x) / d) * sp * dt, my = m.y + ((p.y - m.y) / d) * sp * dt;
       if (!blocked(mx, m.y, s.zone)) m.x = mx;
       if (!blocked(m.x, my, s.zone)) m.y = my;
     }
@@ -446,10 +455,11 @@ function settle(s: GameState, ev: GameEvent[]) {
     s.monsters = s.monsters.filter((m) => m.hp > 0);
     for (const dm of dead) {
       const zm = 1 + s.zone; // placeholder: deeper zones pay more
-      const coins = MONSTER.coins * zm + (hasStaff(s, "pet-keeper") ? PET_KEEPER_COINS : 0);
-      ev.push({ type: "monster_killed", exp: MONSTER.exp * zm, coins });
-      gain(s, MONSTER.exp * zm, coins, ev);
-      progressQuest(s, dm.kind ?? "normal", ev);
+      const sp = speciesOf(dm);
+      const coins = sp.coins * zm + (hasStaff(s, "pet-keeper") ? PET_KEEPER_COINS : 0);
+      ev.push({ type: "monster_killed", exp: sp.exp * zm, coins, name: sp.name });
+      gain(s, sp.exp * zm, coins, ev);
+      progressQuest(s, dm, ev);
       if (s.flags.questTaken && !s.flags.questDone) {
         s.flags.questDone = true;
         gain(s, TRIAL_QUEST.reward.exp, TRIAL_QUEST.reward.coins, ev);
@@ -531,7 +541,8 @@ function stepField(s: GameState, input: Input, dt: number, ev: GameEvent[]) {
     m.dir = m.dir ?? -1;
     if (chase && Math.abs(dxp) > 6) m.dir = Math.sign(dxp);
     if (!(chase && Math.abs(dxp) <= 6)) {
-      const speed = chase ? MONSTER.speed : MONSTER.speed * 0.5;
+      const base = MONSTER.speed * speciesOf(m).speedMult;
+      const speed = chase ? base : base * 0.5;
       const mx = m.x + m.dir * speed * dt;
       const edge = mx + m.dir * MW;
       const groundAhead = isFloor(tileAtPx(z, edge, m.y + MH + 2));
@@ -544,10 +555,13 @@ function stepField(s: GameState, input: Input, dt: number, ev: GameEvent[]) {
 }
 
 // ---- ranks ----
-function progressQuest(s: GameState, kind: MonsterKind, ev: GameEvent[]) {
+function progressQuest(s: GameState, m: Monster, ev: GameEvent[]) {
   const a = s.active;
+  const kind = m.kind ?? "normal";
   if (!a) return;
   if (a.type === "rank") {
+    const q = rankQuestById(a.questId);
+    if (q.species && (m.species ?? "slime") !== q.species) return;
     a.kills += 1;
     if (a.kills >= rankQuestKills(s)) {
       s.rankProgress.quests += 1; s.active = null; ev.push({ type: "rank_quest_done" }); addFunds(s, FUNDS_PER_QUEST.rank, ev);
@@ -563,12 +577,13 @@ function progressQuest(s: GameState, kind: MonsterKind, ev: GameEvent[]) {
 export const rankName = (s: GameState) => RANKS[s.rank];
 
 // Take a rank quest, the special quest or the exam. One at a time. Special and exam spawn their monster in the first zone's field.
-export function startQuest(s: GameState, type: "rank" | "special" | "exam"): boolean {
+export function startQuest(s: GameState, type: "rank" | "special" | "exam", questId?: string): boolean {
   if (s.active) return false;
+  if (type === "rank" && questId && !availableRankQuests(s).some((q) => q.id === questId)) return false;
   if (s.rank >= RANKS.length - 1) return false;
   if (type === "special" && s.rankProgress.special) return false;
   if (type === "exam" && s.rankProgress.exam) return false;
-  s.active = type === "rank" ? { type: "rank", kills: 0 } : { type };
+  s.active = type === "rank" ? { type: "rank", kills: 0, ...(questId && questId !== "pest-control" ? { questId } : {}) } : { type };
   addTip(s, type);
   if (type !== "rank" && s.mode === "field" && s.zone === 0) s.monsters = spawnMonsters(0, s.active);
   return true;
@@ -611,7 +626,15 @@ export function hireStaff(s: GameState, id: string): GameEvent[] {
 }
 // Staff effects (Claude's DRAFT; see STAFF_EFFECTS in content.ts).
 export const hasStaff = (s: GameState, id: string) => s.staff.includes(id);
-export const rankQuestKills = (s: GameState) => Math.max(1, RANK_QUEST.kills - (hasStaff(s, "front-desk") ? FRONT_DESK_KILL_CUT : 0));
+export const rankQuestById = (id?: string) => RANK_QUESTS.find((q) => q.id === (id ?? "pest-control")) ?? RANK_QUESTS[0];
+// The rank quest asked about, or else the active one, or else Pest Control.
+export const activeRankQuest = (s: GameState) => rankQuestById(s.active?.type === "rank" ? s.active.questId : undefined);
+export const rankQuestKills = (s: GameState, id?: string) => {
+  const q = id ? rankQuestById(id) : activeRankQuest(s);
+  return Math.max(1, q.kills - (hasStaff(s, "front-desk") ? FRONT_DESK_KILL_CUT : 0));
+};
+// Rank quests on the board: the ones whose zone you may enter.
+export const availableRankQuests = (s: GameState) => RANK_QUESTS.filter((q) => canEnterZone(s, q.zone));
 export const guildProgress = (s: GameState) => s.staff.length / STAFF.length;
 // Allies start at the seal rank (the top 3 A-ranks are you and your 2 allies) and are ranked up with guild funds.
 export function initAllies(s: GameState) {

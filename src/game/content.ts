@@ -75,9 +75,16 @@ export const SKILL_DAMAGE_MULT = 2; // placeholder
 export const SKILL_COOLDOWN = 3; // placeholder seconds
 export const SKILL_BONUS_PER_LEVEL = 0.1; // placeholder: +10% damage per skill level
 
-export type Skill = { id: string; name: string; mastery: MasteryId };
+export type Skill = { id: string; name: string; mastery: MasteryId; unlockAt: number; tier: 1 | 2 };
 const SKILL_NAMES: Record<MasteryId, string> = { sword: "Wild Slash", staff: "Spark", dagger: "Back Poke", arrow: "Lucky Shot", holy: "Minor Blessing", strength: "Heavy Punch", shield: "Stubborn Stance", hammer: "Big Whack", gun: "Pew", tamer: "Treat Throw" };
-export const SKILLS: Skill[] = MASTERIES.map((m) => ({ id: `skill-${m.id}`, name: SKILL_NAMES[m.id], mastery: m.id }));
+// Slice 14 DRAFT: a second, stronger skill per mastery. Names, unlock level and power are PLACEHOLDERS.
+export const SKILL2_UNLOCK_MASTERY = 15;
+export const SKILL2_DAMAGE_MULT = 3;
+const SKILL2_NAMES: Record<MasteryId, string> = { sword: "Spinning Mistake", staff: "Fizzle Bolt", dagger: "Pocket Sand", arrow: "Arrow Drizzle", holy: "Polite Smite", strength: "Suplex Attempt", shield: "Shield Bonk", hammer: "Earth Tickle", gun: "Double Pew", tamer: "Call the Big Dog" };
+export const SKILLS: Skill[] = [
+  ...MASTERIES.map((m) => ({ id: `skill-${m.id}`, name: SKILL_NAMES[m.id], mastery: m.id, unlockAt: SKILL_UNLOCK_MASTERY, tier: 1 as const })),
+  ...MASTERIES.map((m) => ({ id: `skill2-${m.id}`, name: SKILL2_NAMES[m.id], mastery: m.id, unlockAt: SKILL2_UNLOCK_MASTERY, tier: 2 as const })),
+];
 
 // Decided: merge needs character level 30 and mastery level 50 in both masteries.
 export const MERGE_CHAR_LEVEL = 30;
@@ -200,3 +207,24 @@ export const SLIME_MERCY_DEATHS = 20;
 export const SLIME_MERCY_MISS = 0.25;
 export const LAST_BREATH_DAMAGE = 2;
 export const JUNK_CONNOISSEUR_DAMAGE = 1;
+
+// ---- Slice 14 (more monsters and rank quests) ----
+
+// DRAFT monsters. Only the Pigeon Slime is Samuel's; the others, their stats and where they live are PLACEHOLDERS.
+export type Species = { id: string; name: string; hpMult: number; damage: number; speedMult: number; exp: number; coins: number };
+export const SPECIES: Species[] = [
+  { id: "slime", name: MONSTER.name, hpMult: 1, damage: MONSTER.damage, speedMult: 1, exp: MONSTER.exp, coins: MONSTER.coins },
+  { id: "cave-bat", name: "Damp Bat", hpMult: 0.7, damage: 1, speedMult: 1.6, exp: 5, coins: 1 },
+  { id: "mushroom", name: "Grumpy Mushroom", hpMult: 1.5, damage: 2, speedMult: 0.6, exp: 6, coins: 2 },
+  { id: "apple", name: "Rotten Apple Knight", hpMult: 1.3, damage: 2, speedMult: 0.9, exp: 8, coins: 2 },
+];
+export const ZONE_SPECIES: string[][] = [["slime"], ["cave-bat", "mushroom"], ["apple", "mushroom", "cave-bat"]];
+
+// DRAFT rank quests. Pest Control is the original one; the rest are PLACEHOLDERS. Each counts toward the rank-up.
+export type RankQuest = { id: string; title: string; target: string; where: string; kills: number; species?: string; zone: number };
+export const RANK_QUESTS: RankQuest[] = [
+  { id: "pest-control", title: RANK_QUEST.title, target: "monsters", where: "anywhere", kills: RANK_QUEST.kills, zone: 0 },
+  { id: "bat-problem", title: "Bat Problem", target: "Damp Bats", where: "in the Damp Cave", kills: 3, species: "cave-bat", zone: 1 },
+  { id: "mushroom-harvest", title: "Mushroom Harvest", target: "Grumpy Mushrooms", where: "in the cave or the orchard", kills: 2, species: "mushroom", zone: 1 },
+  { id: "apple-picking", title: "Apple Picking (Violent)", target: "Rotten Apple Knights", where: "in the Cursed Orchard", kills: 2, species: "apple", zone: 2 },
+];

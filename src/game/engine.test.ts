@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { weaponDamage, loseLevelRoll, setRandom, rankQuestKills, enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
+import { spawnMonsters, availableRankQuests, activeRankQuest, skillPower, weaponDamage, loseLevelRoll, setRandom, rankQuestKills, enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
 import { migrate } from "./save";
 import { JUNK_WEAPONS, MASTERY_TITLE_LEVEL, masteryXpNeeded } from "./content";
 import { FTILE, GROUND_TOP, MH, PH } from "./field";
@@ -486,5 +486,58 @@ describe("engine", () => {
     const raw = JSON.parse(JSON.stringify(newState())) as Record<string, unknown>;
     delete raw.stats;
     expect(migrate(raw).stats.slimeDeaths).toBe(0);
+  });
+
+  it("slice 14: draft monsters live in the deeper zones and pay their own rewards", () => {
+    expect(spawnMonsters(0).map((m) => m.species)).toEqual(["slime"]);
+    expect(spawnMonsters(1).map((m) => m.species)).toEqual(["cave-bat", "mushroom"]);
+    expect(spawnMonsters(2).map((m) => m.species)).toEqual(["apple", "mushroom", "cave-bat"]);
+    const s = newState(); s.weaponSlots[0] = "junk-sword";
+    s.player.x = 12 * TILE; s.player.y = 4.5 * TILE; s.player.facing = { x: 1, y: 0 };
+    s.monsters = [{ x: 12 * TILE + 15, y: 4.5 * TILE, hp: 1, hitCd: 9, species: "apple" }];
+    const ev = step(s, { dx: 0, dy: 0, attack: true }, 0.016);
+    const k = ev.find((e) => e.type === "monster_killed");
+    expect(k).toMatchObject({ name: "Rotten Apple Knight", exp: 8, coins: 2 });
+  });
+
+  it("slice 14: draft rank quests open with zones and only count their own monster", () => {
+    const s = newState();
+    expect(availableRankQuests(s).map((q) => q.id)).toEqual(["pest-control"]);
+    expect(startQuest(s, "rank", "bat-problem")).toBe(false); // cave not open at Rank F
+    s.rank = 2; // D opens the Damp Cave
+    expect(availableRankQuests(s).map((q) => q.id)).toEqual(["pest-control", "bat-problem", "mushroom-harvest"]);
+    expect(startQuest(s, "rank", "mushroom-harvest")).toBe(true);
+    expect(activeRankQuest(s).title).toBe("Mushroom Harvest");
+    expect(rankQuestKills(s)).toBe(2);
+    s.weaponSlots[0] = "junk-sword";
+    s.player.x = 12 * TILE; s.player.y = 4.5 * TILE; s.player.facing = { x: 1, y: 0 };
+    const kill = (species: string) => {
+      s.monsters = [{ x: 12 * TILE + 15, y: 4.5 * TILE, hp: 1, hitCd: 9, species }];
+      s.player.cds = [0, 0, 0, 0];
+      step(s, { dx: 0, dy: 0, attack: true }, 0.016);
+    };
+    kill("cave-bat");
+    expect(s.active).toMatchObject({ kills: 0 }); // a bat is not a mushroom
+    kill("mushroom"); kill("mushroom");
+    expect(s.active).toBe(null);
+    expect(s.rankProgress.quests).toBe(1);
+    // old saves with a plain rank quest still read as Pest Control
+    const old = newState(); startQuest(old, "rank");
+    expect(old.active).toEqual({ type: "rank", kills: 0 });
+    expect(activeRankQuest(migrate(JSON.parse(JSON.stringify(old)))).id).toBe("pest-control");
+  });
+
+  it("slice 14: a second, stronger skill unlocks per mastery (draft level 15)", () => {
+    const s = newState(); s.weaponSlots[0] = "junk-sword";
+    let xp = 0;
+    for (let l = 1; l < 15; l++) xp += masteryXpNeeded(l);
+    const ev: Parameters<typeof gainMastery>[3] = [];
+    gainMastery(s, "sword", xp, ev);
+    expect(ev.filter((e) => e.type === "skill_unlocked").map((e) => (e as { id: string }).id)).toEqual(["skill-sword", "skill2-sword"]);
+    expect(skillBar(s).map((k) => k.id)).toEqual(["skill-sword", "skill2-sword"]);
+    expect(skillPower(s, "skill2-sword")!.damage).toBeGreaterThan(skillPower(s, "skill-sword")!.damage);
+    const raw = JSON.parse(JSON.stringify(newState()));
+    raw.masteries.staff.level = 20;
+    expect(Object.keys(migrate(raw).skills).sort()).toEqual(["skill-staff", "skill2-staff"]);
   });
 });
