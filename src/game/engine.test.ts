@@ -540,4 +540,38 @@ describe("engine", () => {
     raw.masteries.staff.level = 20;
     expect(Object.keys(migrate(raw).skills).sort()).toEqual(["skill-staff", "skill2-staff"]);
   });
+
+  it("slice 15: arrow, gun and staff fire shots that fly; the staff bolt pierces (draft)", () => {
+    const fire = (weapon: string, hp: number) => {
+      const s = newState(); s.weaponSlots[0] = weapon;
+      s.player.x = 4 * TILE; s.player.y = 4.5 * TILE; s.player.facing = { x: 1, y: 0 };
+      s.monsters = [
+        { x: 4 * TILE + 70, y: 4.5 * TILE, hp, hitCd: 9 },
+        { x: 4 * TILE + 100, y: 4.5 * TILE, hp, hitCd: 9 },
+      ];
+      step(s, { dx: 0, dy: 0, attack: true }, 0.016);
+      expect(s.monsters.every((m) => m.hp === hp)).toBe(true); // nothing hit yet, the shot is in the air
+      expect(s.shots).toHaveLength(1);
+      for (let i = 0; i < 60; i++) step(s, { dx: 0, dy: 0, attack: false }, 0.016);
+      expect(s.shots).toHaveLength(0);
+      return s.monsters.map((m) => m.hp);
+    };
+    expect(fire("junk-arrow", 50)[1]).toBe(50); // an arrow stops at the first monster
+    expect(fire("junk-arrow", 50)[0]).toBeLessThan(50);
+    expect(fire("junk-staff", 50).every((h) => h < 50)).toBe(true); // a magic bolt passes through both
+    const sword = newState(); sword.weaponSlots[0] = "junk-sword";
+    step(sword, { dx: 0, dy: 0, attack: true }, 0.016);
+    expect(sword.shots).toHaveLength(0); // melee weapons still swing
+    expect(migrate(JSON.parse(JSON.stringify(sword))).shots).toEqual([]);
+  });
+
+  it("slice 15: shots work in the side-scrolling field too", () => {
+    const s = newState(); s.weaponSlots[0] = "junk-gun";
+    enterField(s);
+    const p = s.player;
+    s.monsters = [{ x: p.x + 120, y: p.y, hp: 50, hitCd: 9, kind: "normal", species: "slime" }];
+    step(s, { dx: 0, dy: 0, attack: true }, 0.016);
+    for (let i = 0; i < 40; i++) step(s, { dx: 0, dy: 0, attack: false }, 0.016);
+    expect(s.monsters[0].hp).toBeLessThan(50);
+  });
 });

@@ -332,7 +332,7 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }:
           const inSlot = s.weaponSlots.indexOf(jw.id);
           return (
             <button key={jw.id} className={btn} onClick={() => { equipWeapon(s, slot, s.weaponSlots[slot] === jw.id ? null : jw.id); logAction("weapon", { slot, id: s.weaponSlots[slot] }); commit(); }}>
-              {jw.name} (damage {jw.damage}, range {jw.range}, speed {jw.cooldown.toFixed(2)}s){inSlot >= 0 ? ` [slot ${inSlot + 1}]` : ""}
+              {jw.name} (damage {jw.damage}, range {jw.range}, speed {jw.cooldown.toFixed(2)}s{jw.shot ? (jw.shot.pierce ? ", magic bolt that pierces" : ", shoots") : ""}){inSlot >= 0 ? ` [slot ${inSlot + 1}]` : ""}
             </button>
           );
         })}
@@ -473,7 +473,8 @@ function drawField(ctx: CanvasRenderingContext2D, s: GameState) {
   ctx.globalAlpha = p.invuln > 0 && Math.floor(p.invuln * 20) % 2 ? 0.4 : 1;
   drawPlayer(ctx, p.x, p.y + 2, p.facing.x, 0);
   ctx.globalAlpha = 1;
-  if (p.atkFlash > 0) {
+  drawShots(ctx, s);
+  if (p.atkFlash > 0 && p.flashRange > 0) {
     const fx = p.facing.x >= 0 ? 1 : -1;
     ctx.fillStyle = "rgba(255,255,120,0.75)";
     ctx.fillRect(fx > 0 ? p.x + 8 : p.x - 8 - p.flashRange, p.y - 6, p.flashRange, 6);
@@ -481,6 +482,24 @@ function drawField(ctx: CanvasRenderingContext2D, s: GameState) {
     ctx.fillRect(fx > 0 ? p.x + 8 : p.x - 8 - p.flashRange, p.y - 4, p.flashRange, 2);
   }
   ctx.restore();
+}
+
+// Slice 15 placeholder shot looks: arrow, bullet, magic bolt.
+function drawShots(ctx: CanvasRenderingContext2D, s: GameState) {
+  for (const sh of s.shots) {
+    const sp = Math.hypot(sh.vx, sh.vy) || 1, ux = sh.vx / sp, uy = sh.vy / sp;
+    if (sh.mastery === "staff") {
+      ctx.fillStyle = "rgba(160,110,255,0.45)"; ctx.fillRect(sh.x - 6, sh.y - 6, 12, 12);
+      ctx.fillStyle = "#d8c0ff"; ctx.fillRect(sh.x - 3, sh.y - 3, 6, 6);
+    } else if (sh.mastery === "gun") {
+      ctx.fillStyle = "#ffe14a"; ctx.fillRect(sh.x - 2, sh.y - 2, 4, 4);
+      ctx.fillStyle = "rgba(255,225,74,0.4)"; ctx.fillRect(sh.x - ux * 10 - 1, sh.y - uy * 10 - 1, 2 + Math.abs(ux) * 8, 2 + Math.abs(uy) * 8);
+    } else {
+      ctx.strokeStyle = "#8a5a2a"; ctx.lineWidth = 2; ctx.beginPath();
+      ctx.moveTo(sh.x - ux * 12, sh.y - uy * 12); ctx.lineTo(sh.x, sh.y); ctx.stroke(); ctx.lineWidth = 1;
+      ctx.fillStyle = "#ddd"; ctx.fillRect(sh.x - 2, sh.y - 2, 4, 4);
+    }
+  }
 }
 
 function draw(ctx: CanvasRenderingContext2D, s: GameState) {
@@ -502,7 +521,8 @@ function draw(ctx: CanvasRenderingContext2D, s: GameState) {
   ctx.globalAlpha = p.invuln > 0 && Math.floor(p.invuln * 20) % 2 ? 0.4 : 1;
   drawPlayer(ctx, p.x, p.y, p.facing.x, p.facing.y);
   ctx.globalAlpha = 1;
-  if (p.atkFlash > 0) {
+  drawShots(ctx, s);
+  if (p.atkFlash > 0 && p.flashRange > 0) {
     ctx.strokeStyle = "#ff6"; ctx.lineWidth = 3; ctx.beginPath();
     ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + p.facing.x * p.flashRange, p.y + p.facing.y * p.flashRange); ctx.stroke(); ctx.lineWidth = 1;
   }

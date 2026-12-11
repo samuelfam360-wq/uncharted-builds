@@ -39,17 +39,29 @@ export const TITLE_BONUS_HP = 1; // placeholder bonus for the equipped title
 export type Title = { id: string; name: string; mastery: MasteryId };
 export const BASIC_TITLES: Title[] = MASTERIES.map((m) => ({ id: `basic-${m.id}`, name: `${m.name} Rookie`, mastery: m.id }));
 
-export type Weapon = { id: string; name: string; mastery: MasteryId; damage: number; range: number; cooldown: number };
+export type Weapon = { id: string; name: string; mastery: MasteryId; damage: number; range: number; cooldown: number; shot?: { speed: number; pierce: boolean } };
 
-// Junk weapon pile: one junk weapon per mastery, placeholder stats. All attack as a short line for now (ranged and magic come later).
-export const JUNK_WEAPONS: Weapon[] = MASTERIES.map((m, i) => ({
-  id: `junk-${m.id}`,
-  name: `Junk ${m.name}`,
-  mastery: m.id,
-  damage: 1 + (i % 3),
-  range: 30 + (i % 4) * 6,
-  cooldown: 0.35 + (i % 3) * 0.15,
-}));
+// Slice 15: ranged and magic weapons fire a shot that flies up to the weapon's range. Speeds, ranges and the
+// piercing magic bolt are PLACEHOLDERS. Every other mastery still attacks as a short line.
+export const RANGED: Partial<Record<MasteryId, { speed: number; range: number; pierce: boolean }>> = {
+  arrow: { speed: 320, range: 200, pierce: false },
+  gun: { speed: 480, range: 240, pierce: false },
+  staff: { speed: 200, range: 160, pierce: true },
+};
+
+// Junk weapon pile: one junk weapon per mastery, placeholder stats.
+export const JUNK_WEAPONS: Weapon[] = MASTERIES.map((m, i) => {
+  const r = RANGED[m.id];
+  return {
+    id: `junk-${m.id}`,
+    name: `Junk ${m.name}`,
+    mastery: m.id,
+    damage: 1 + (i % 3),
+    range: r ? r.range : 30 + (i % 4) * 6,
+    cooldown: 0.35 + (i % 3) * 0.15,
+    ...(r ? { shot: { speed: r.speed, pierce: r.pierce } } : {}),
+  };
+});
 
 export const MASTER_REMARK = "The Guild Master looks you over and says: \"Hm. You will either be a legend or a very funny story.\"";
 
