@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tryTame, setPetOut, activePet, petDamage, tameHint, spawnMonsters, availableRankQuests, activeRankQuest, skillPower, weaponDamage, loseLevelRoll, setRandom, rankQuestKills, enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
+import { heartsOf, traitSlots, knownTraits, activeTraits, learnTrait, toggleTrait, canBreed, breedPets, petName, petMult, tryTame, setPetOut, activePet, petDamage, tameHint, spawnMonsters, availableRankQuests, activeRankQuest, skillPower, weaponDamage, loseLevelRoll, setRandom, rankQuestKills, enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
 import { migrate } from "./save";
 import { JUNK_WEAPONS, MASTERY_TITLE_LEVEL, masteryXpNeeded } from "./content";
 import { FTILE, GROUND_TOP, MH, PH } from "./field";
@@ -632,11 +632,57 @@ describe("engine", () => {
     s.petCd = 0;
     for (let i = 0; i < 5 && s.monsters.length; i++) step(s, { dx: 0, dy: 0, attack: false }, 0.016);
     expect(pet.level).toBe(100);
-    expect(petDamage(pet)).toBeLessThanOrEqual(2 * 5); // capped at 5x the species
+    expect(petDamage(pet)).toBeLessThanOrEqual(2 * 5 * petMult(pet).damage); // capped at 5x the species, then traits and hearts
     const back = migrate(JSON.parse(JSON.stringify(s)));
     expect(back.pets).toHaveLength(2);
     expect(back.petPos).toBeUndefined();
     const old = JSON.parse(JSON.stringify(newState())); delete old.pets; delete old.tamed;
     expect(migrate(old).pets).toEqual([]);
+  });
+  it("slice 19: bond hearts, traits and breeding follow the old design", () => {
+    const s = newState();
+    const pet = (id: string, species: string, level = 1) => ({ id, species, level, exp: 0, petPoints: 0, kills: 0, active: false });
+    s.pets = [pet("a", "slime", 50), pet("b", "mushroom", 50), pet("c", "cave-bat")];
+    const a = s.pets[0];
+    // bond: +1 per kill while out, hearts at 30 and up, +2% per heart
+    setPetOut(s, "a"); enterField(s);
+    const dmg0 = petDamage(a);
+    a.bond = 29;
+    s.monsters = [{ x: s.player.x + 30, y: s.player.y, hp: 0.5, maxHp: 1, hitCd: 9, kind: "normal", species: "slime" }];
+    const ev = step(s, { dx: 0, dy: 0, attack: false }, 0.016);
+    expect(ev.some((e) => e.type === "pet_heart")).toBe(true);
+    expect(heartsOf(a)).toBe(1);
+    expect(petMult(a).damage).toBeCloseTo(1.02 + 0.05); // one heart plus the slime's own trait
+    expect(petDamage(a)).toBeGreaterThanOrEqual(dmg0);
+    // time out with you: 1 bond per 5 minutes
+    const before = a.bond!;
+    for (let i = 0; i < 301; i++) step(s, { dx: 0, dy: 0, attack: false }, 1);
+    expect(a.bond).toBeGreaterThan(before);
+    // traits: species own trait is on; learning costs 50 pet points; 1 slot until 3 hearts
+    expect(activeTraits(a)).toEqual(["pack-snack"]);
+    expect(learnTrait(s, "a", "sharp-teeth")).toMatch(/50/);
+    a.petPoints = 60;
+    expect(learnTrait(s, "a", "sharp-teeth")).toBe(null);
+    expect(a.petPoints).toBe(10);
+    expect(toggleTrait(s, "a", "sharp-teeth")).toMatch(/1 trait slot/);
+    a.bond = 250;
+    expect(traitSlots(a)).toBe(2);
+    expect(toggleTrait(s, "a", "sharp-teeth")).toBe(null);
+    expect(activeTraits(a)).toEqual(["pack-snack", "sharp-teeth"]);
+    // breeding: both level 50 and Tamer mastery 2
+    expect(canBreed(s, "a", "c")).toMatch(/level 50/);
+    expect(canBreed(s, "a", "b")).toMatch(/mastery/);
+    s.masteries.tamer.level = 2;
+    expect(canBreed(s, "a", "b")).toBe(null);
+    const out = breedPets(s, "a", "b");
+    expect(out[0]).toMatchObject({ type: "pet_bred" });
+    expect(s.pets).toHaveLength(4); // the parents stay
+    const baby = s.pets[3];
+    expect(baby.species).toBe("mushroom+slime");
+    expect(petName(baby)).toBe("Grumpy Mushroom × Pigeon Slime".replace("Pigeon Slime", petName({ species: "slime" })));
+    expect(baby.level).toBe(1);
+    expect(knownTraits(baby).sort()).toEqual(["pack-snack", "sharp-teeth"]);
+    expect(baby.cap).toBe(10); // the higher parent's cap (mushroom 2 x 5)
+    expect(migrate(JSON.parse(JSON.stringify(s))).pets[3].parents).toEqual(["slime", "mushroom"]);
   });
 });
