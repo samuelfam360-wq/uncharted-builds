@@ -240,3 +240,25 @@ export const RANK_QUESTS: RankQuest[] = [
   { id: "mushroom-harvest", title: "Mushroom Harvest", target: "Grumpy Mushrooms", where: "in the cave or the orchard", kills: 2, species: "mushroom", zone: 1 },
   { id: "apple-picking", title: "Apple Picking (Violent)", target: "Rotten Apple Knights", where: "in the Cursed Orchard", kills: 2, species: "apple", zone: 2 },
 ];
+
+// ---- Slice 18 (Tamer pets) ----
+// Decided: "Pets same as old design". Taken from the old game: tame a monster once it is below 30% HP with a Tamer weapon in hand,
+// each species has a hidden taming condition, one pet out at a time, it attacks once a second, levels to 100,
+// earns 1 pet point per kill while out, and its stats grow to at most 5 times the species' own.
+// The hidden conditions below are for the NEW monsters, so they are Claude's DRAFT. Pet damage growth, range, follow distance and the pet limit are PLACEHOLDERS.
+export const TAME_HP_SHARE = 0.3;
+export const TAME_REACH = 40; // placeholder: how close you must stand to tame
+export const PET_LEVEL_CAP = 100;
+export const PET_ATTACK_SECONDS = 1;
+export const PET_POINTS = { kill: 1, boss: 10 } as const;
+export const PET_CAP_MULT = 5;
+export const PET_RANGE = 70; // placeholder
+export const PET_LIMIT = 10; // placeholder: how many pets you can keep
+export const petExpNeeded = (level: number) => 10 * level; // placeholder, same curve as yours
+export type TameCondition = { text: string };
+export const TAME_CONDITIONS: Record<string, TameCondition> = {
+  slime: { text: "Only hit it with a Tamer weapon" },
+  "cave-bat": { text: "Tame it in mid-air" },
+  mushroom: { text: "Let it hit you twice first" },
+  apple: { text: "Tame it while you have 3 HP or less" },
+};

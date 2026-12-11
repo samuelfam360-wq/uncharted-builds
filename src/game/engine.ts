@@ -1,5 +1,5 @@
 import { FIELD_PX_W, FIELD_START, FIELD_SPEED, FTILE, GRAVITY, GROUND_TOP, JUMP_V, MAX_FALL, MH, MW, PH, PW, SPAWN_COLS, SPECIAL_COL, isFloor, tileAtPx } from "./field";
-import { RANK_QUESTS, SPECIES, ZONE_SPECIES, SKILL2_DAMAGE_MULT, HIDDEN_TITLES, SLIME_MERCY_DEATHS, SLIME_MERCY_MISS, LAST_BREATH_DAMAGE, JUNK_CONNOISSEUR_DAMAGE, LEVEL_LOSS_CHANCE, ACCOUNTANT_MULT, BOARD_MANAGER_COINS, COOK_MAX_HP, FRONT_DESK_KILL_CUT, PET_KEEPER_COINS, ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
+import { TAME_HP_SHARE, TAME_REACH, PET_LEVEL_CAP, PET_ATTACK_SECONDS, PET_POINTS, PET_CAP_MULT, PET_RANGE, PET_LIMIT, petExpNeeded, TAME_CONDITIONS, RANK_QUESTS, SPECIES, ZONE_SPECIES, SKILL2_DAMAGE_MULT, HIDDEN_TITLES, SLIME_MERCY_DEATHS, SLIME_MERCY_MISS, LAST_BREATH_DAMAGE, JUNK_CONNOISSEUR_DAMAGE, LEVEL_LOSS_CHANCE, ACCOUNTANT_MULT, BOARD_MANAGER_COINS, COOK_MAX_HP, FRONT_DESK_KILL_CUT, PET_KEEPER_COINS, ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
 
 export const TILE = 32;
 export const MAP_W = 20;
@@ -39,7 +39,9 @@ export const SPOT_LABEL: Record<Spot, string> = {
 };
 
 export type MonsterKind = "normal" | "special" | "exam";
-export type Monster = { x: number; y: number; hp: number; maxHp?: number; kind?: MonsterKind; hitCd: number; dir?: number; species?: string };
+export type Monster = { x: number; y: number; hp: number; maxHp?: number; kind?: MonsterKind; hitCd: number; dir?: number; species?: string; nonTamerHit?: boolean; hitsOnPlayer?: number };
+// A tamed pet. One can be out at a time; it follows you and fights.
+export type Pet = { id: string; species: string; level: number; exp: number; petPoints: number; kills: number; active: boolean };
 // A flying shot from a ranged or magic weapon. Not kept in saves.
 export type Shot = { x: number; y: number; vx: number; vy: number; left: number; weaponId: string; mastery: MasteryId; pierce: boolean; hit: Monster[] };
 export type ActiveQuest = { type: "rank"; kills: number; questId?: string } | { type: "special" } | { type: "exam" };
@@ -85,6 +87,10 @@ export type GameState = {
   player: Player;
   monsters: Monster[];
   shots: Shot[];
+  pets: Pet[];
+  tamed: string[]; // species tamed at least once (their hidden condition is then shown)
+  petPos?: { x: number; y: number }; // where the pet out is drawn (not saved)
+  petCd?: number;
 };
 export type GameEvent =
   | { type: "monster_killed"; exp: number; coins: number; name?: string }
@@ -107,7 +113,10 @@ export type GameEvent =
   | { type: "tip_added"; id: string }
   | { type: "guild_funds"; amount: number }
   | { type: "master_freed" }
-  | { type: "ally_rank_up"; id: string; rank: string };
+  | { type: "ally_rank_up"; id: string; rank: string }
+  | { type: "pet_tamed"; id: string; name: string }
+  | { type: "tame_failed"; reason: string }
+  | { type: "pet_level_up"; name: string; level: number };
 
 export const START = { x: 3.5 * TILE, y: 11 * TILE };
 
@@ -141,6 +150,8 @@ export function newState(name = "Adventurer"): GameState {
     player: { x: START.x, y: START.y, hp: 10, maxHp: 10, coins: 0, exp: 0, level: 1, facing: { x: 0, y: 1 }, cds: [0, 0, 0, 0], atkFlash: 0, flashRange: 0, invuln: 0 },
     monsters: [],
     shots: [],
+    pets: [],
+    tamed: [],
   };
 }
 
@@ -367,6 +378,7 @@ export function weaponDamage(s: GameState, w: Weapon): number {
 }
 function hitMonster(s: GameState, m: Monster, w: Weapon, ev: GameEvent[]) {
   m.hp -= weaponDamage(s, w);
+  if (w.mastery !== "tamer") m.nonTamerHit = true;
   gainMastery(s, w.mastery, 1, ev);
   if (!s.stats.weaponsUsed.includes(w.id)) { s.stats.weaponsUsed.push(w.id); checkHidden(s, ev); }
 }
@@ -406,6 +418,7 @@ function monsterHitsPlayer(s: GameState, m: Monster, ev: GameEvent[]) {
   if (species === "slime" && s.equippedTitle === "hidden-slime-mercy" && rand() < SLIME_MERCY_MISS) return;
   const dmg = m.kind === "exam" ? EXAM_DAMAGE : speciesOf(m).damage;
   p.hp -= dmg; s.stats.lastHitBy = species;
+  m.hitsOnPlayer = (m.hitsOnPlayer ?? 0) + 1;
   ev.push({ type: "player_hit", amount: dmg });
 }
 // Hidden titles: earned once, then shown by name instead of ???.
@@ -463,6 +476,7 @@ export function step(s: GameState, input: Input, dt: number): GameEvent[] {
     }
   }
   moveShots(s, dt, ev, (x, y) => SOLID.has(tileAt(x, y, s.zone)));
+  stepPet(s, dt);
 
   for (const m of s.monsters) {
     m.hitCd = Math.max(0, m.hitCd - dt);
@@ -494,6 +508,7 @@ function settle(s: GameState, ev: GameEvent[]) {
       const coins = sp.coins * zm + (hasStaff(s, "pet-keeper") ? PET_KEEPER_COINS : 0);
       ev.push({ type: "monster_killed", exp: sp.exp * zm, coins, name: sp.name });
       gain(s, sp.exp * zm, coins, ev);
+      petGain(s, sp.exp * zm, dm.kind === "special" || dm.kind === "exam", ev);
       progressQuest(s, dm, ev);
       if (s.flags.questTaken && !s.flags.questDone) {
         s.flags.questDone = true;
@@ -516,13 +531,13 @@ function settle(s: GameState, ev: GameEvent[]) {
 export function enterField(s: GameState, ev: GameEvent[] = []) {
   s.mode = "field";
   s.player.x = FIELD_START.x; s.player.y = FIELD_START.y; s.player.vy = 0; s.player.onGround = true;
-  s.monsters = spawnMonsters(s.zone, s.active); s.shots = [];
+  s.monsters = spawnMonsters(s.zone, s.active); s.shots = []; s.petPos = undefined;
   ev.push({ type: "zone_changed", zone: s.zone });
 }
 export function leaveField(s: GameState) {
   s.mode = "hall";
   s.player.x = 17.5 * TILE; s.player.y = 7.5 * TILE; s.player.vy = 0;
-  s.monsters = []; s.shots = [];
+  s.monsters = []; s.shots = []; s.petPos = undefined;
 }
 const floorUnder = (zone: number, x: number, y: number) => isFloor(tileAtPx(zone, x - PW + 1, y)) || isFloor(tileAtPx(zone, x + PW - 1, y));
 
@@ -569,6 +584,7 @@ function stepField(s: GameState, input: Input, dt: number, ev: GameEvent[]) {
     }
   }
   moveShots(s, dt, ev, (x, y) => tileAtPx(z, x, y) === "#");
+  stepPet(s, dt);
 
   for (const m of s.monsters) {
     m.hitCd = Math.max(0, m.hitCd - dt);
@@ -753,4 +769,100 @@ function gain(s: GameState, exp: number, coins: number, ev: GameEvent[]) {
 // Monster respawn so the field is never empty after the first kill.
 export function respawnIfEmpty(s: GameState) {
   if (s.mode === "field" && s.monsters.length === 0) s.monsters = spawnMonsters(s.zone, s.active);
+}
+
+// ---- Tamer pets (Slice 18, from the old design) ----
+export const petById = (s: GameState, id: string) => s.pets.find((p) => p.id === id);
+export const activePet = (s: GameState) => s.pets.find((p) => p.active) ?? null;
+export const hasTamerWeapon = (s: GameState) => equippedWeapons(s).some(({ weapon }) => weapon.mastery === "tamer");
+// Damage grows 1 per 5 levels, up to PET_CAP_MULT times the species' own (PLACEHOLDER growth).
+export function petDamage(p: Pet): number {
+  const base = speciesById(p.species).damage;
+  return Math.min(base * PET_CAP_MULT, base + Math.floor((p.level - 1) / 5));
+}
+function tameConditionMet(s: GameState, m: Monster): boolean {
+  switch (m.species ?? "slime") {
+    case "slime": return !m.nonTamerHit;
+    case "cave-bat": return s.mode === "field" && !s.player.onGround;
+    case "mushroom": return (m.hitsOnPlayer ?? 0) >= 2;
+    case "apple": return s.player.hp <= 3;
+    default: return true;
+  }
+}
+// The hidden condition text, or ??? until you have tamed that species once.
+export function tameHint(s: GameState, species: string): string {
+  return s.tamed.includes(species) ? TAME_CONDITIONS[species]?.text ?? "None" : "???";
+}
+// Try to tame the nearest weak monster. A tamed monster counts as a kill (you still get its rewards).
+export function tryTame(s: GameState): GameEvent[] {
+  const ev: GameEvent[] = [];
+  const fail = (reason: string) => { ev.push({ type: "tame_failed", reason }); return ev; };
+  if (s.mode !== "field") return fail("There is nothing to tame inside the guild.");
+  if (!hasTamerWeapon(s)) return fail("You need a Tamer weapon equipped to tame.");
+  if (s.pets.length >= PET_LIMIT) return fail(`You can keep ${PET_LIMIT} pets.`);
+  const p = s.player;
+  let best: Monster | null = null, bestD = Infinity;
+  for (const m of s.monsters) {
+    if (m.hp <= 0 || (m.kind ?? "normal") !== "normal") continue;
+    const d = dist(m, p);
+    if (d <= TAME_REACH + MW && d < bestD) { best = m; bestD = d; }
+  }
+  if (!best) return fail("Stand next to a monster to tame it.");
+  const max = best.maxHp ?? best.hp;
+  if (best.hp > max * TAME_HP_SHARE) return fail("It is too strong. Wear it down below 30% HP first.");
+  const species = best.species ?? "slime";
+  if (!tameConditionMet(s, best)) return fail(`It won't come with you. ${s.tamed.includes(species) ? TAME_CONDITIONS[species]?.text + "." : "Maybe there is a trick to it."}`);
+  const name = speciesById(species).name;
+  const pet: Pet = { id: `pet-${Date.now().toString(36)}-${s.pets.length}`, species, level: 1, exp: 0, petPoints: 0, kills: 0, active: false };
+  s.pets.push(pet);
+  if (!s.tamed.includes(species)) s.tamed.push(species);
+  if (!activePet(s)) pet.active = true;
+  best.hp = 0;
+  ev.push({ type: "pet_tamed", id: pet.id, name });
+  settle(s, ev);
+  return ev;
+}
+// One pet out at a time. Pass null to call it back.
+export function setPetOut(s: GameState, id: string | null): boolean {
+  if (id && !petById(s, id)) return false;
+  for (const p of s.pets) p.active = p.id === id;
+  s.petPos = undefined;
+  return true;
+}
+// Follow the player and bite the nearest monster in range once a second.
+function stepPet(s: GameState, dt: number) {
+  const pet = activePet(s);
+  if (!pet) return;
+  const p = s.player;
+  const want = { x: p.x - (p.facing.x >= 0 ? 22 : -22), y: s.mode === "field" ? p.y + PH - MH : p.y + 14 };
+  const pos = s.petPos ?? { ...want };
+  const d = Math.hypot(want.x - pos.x, want.y - pos.y);
+  if (d > 2) { const k = Math.min(1, (SPEED * 1.2 * dt) / d); pos.x += (want.x - pos.x) * k; pos.y += (want.y - pos.y) * k; }
+  s.petPos = pos;
+  s.petCd = Math.max(0, (s.petCd ?? 0) - dt);
+  if (s.petCd > 0) return;
+  let target: Monster | null = null, bestD = Infinity;
+  for (const m of s.monsters) {
+    if (m.hp <= 0) continue;
+    const md = Math.hypot(m.x - pos.x, m.y - pos.y);
+    if (md <= PET_RANGE && md < bestD) { target = m; bestD = md; }
+  }
+  if (!target) return;
+  target.hp -= petDamage(pet);
+  s.petCd = PET_ATTACK_SECONDS;
+}
+// Kills while a pet is out give it EXP and pet points.
+function petGain(s: GameState, exp: number, boss: boolean, ev: GameEvent[]) {
+  const pet = activePet(s);
+  if (!pet) return;
+  pet.kills += 1;
+  pet.petPoints += boss ? PET_POINTS.boss : PET_POINTS.kill;
+  if (pet.level >= PET_LEVEL_CAP) return;
+  pet.exp += exp;
+  while (pet.level < PET_LEVEL_CAP && pet.exp >= petExpNeeded(pet.level)) {
+    pet.exp -= petExpNeeded(pet.level);
+    pet.level += 1;
+    ev.push({ type: "pet_level_up", name: speciesById(pet.species).name, level: pet.level });
+  }
+  if (pet.level >= PET_LEVEL_CAP) pet.exp = 0;
 }

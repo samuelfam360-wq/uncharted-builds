@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { spawnMonsters, availableRankQuests, activeRankQuest, skillPower, weaponDamage, loseLevelRoll, setRandom, rankQuestKills, enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
+import { tryTame, setPetOut, activePet, petDamage, tameHint, spawnMonsters, availableRankQuests, activeRankQuest, skillPower, weaponDamage, loseLevelRoll, setRandom, rankQuestKills, enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
 import { migrate } from "./save";
 import { JUNK_WEAPONS, MASTERY_TITLE_LEVEL, masteryXpNeeded } from "./content";
 import { FTILE, GROUND_TOP, MH, PH } from "./field";
@@ -573,5 +573,70 @@ describe("engine", () => {
     step(s, { dx: 0, dy: 0, attack: true }, 0.016);
     for (let i = 0; i < 40; i++) step(s, { dx: 0, dy: 0, attack: false }, 0.016);
     expect(s.monsters[0].hp).toBeLessThan(50);
+  });
+  it("slice 18: tame a weak monster with a Tamer weapon (old design: below 30% HP, hidden trick)", () => {
+    const s = newState(); s.weaponSlots[0] = "junk-tamer";
+    enterField(s);
+    const p = s.player;
+    const mon = (species: string, hp: number) => ({ x: p.x + 20, y: p.y, hp, maxHp: 10, hitCd: 9, kind: "normal" as const, species });
+    // no Tamer weapon
+    const noWeapon = newState(); enterField(noWeapon); noWeapon.monsters = [mon("slime", 1)];
+    expect(tryTame(noWeapon)[0]).toMatchObject({ type: "tame_failed" });
+    // too strong
+    s.monsters = [mon("slime", 5)];
+    expect(tryTame(s)[0]).toMatchObject({ type: "tame_failed" });
+    // slime trick: only hit it with a Tamer weapon
+    s.monsters = [{ ...mon("slime", 2), nonTamerHit: true }];
+    expect(tryTame(s)[0]).toMatchObject({ type: "tame_failed" });
+    expect(tameHint(s, "slime")).toBe("???");
+    s.monsters = [mon("slime", 2)];
+    const coins = p.coins;
+    const ev = tryTame(s);
+    expect(ev[0]).toMatchObject({ type: "pet_tamed" });
+    expect(ev.some((e) => e.type === "monster_killed")).toBe(true); // counts as a kill
+    expect(p.coins).toBeGreaterThan(coins);
+    expect(s.monsters).toHaveLength(0);
+    expect(s.pets).toHaveLength(1);
+    expect(activePet(s)?.species).toBe("slime"); // first pet comes out
+    expect(tameHint(s, "slime")).not.toBe("???");
+    // mushroom trick: it has to hit you twice first
+    s.monsters = [mon("mushroom", 2)];
+    expect(tryTame(s)[0]).toMatchObject({ type: "tame_failed" });
+    s.monsters[0].hitsOnPlayer = 2;
+    expect(tryTame(s)[0]).toMatchObject({ type: "pet_tamed" });
+    expect(s.pets.filter((x) => x.active)).toHaveLength(1); // still one pet out
+    // no taming in the guild hall
+    leaveField(s);
+    expect(tryTame(s)[0]).toMatchObject({ type: "tame_failed" });
+  });
+
+  it("slice 18: the pet out bites monsters, levels up and earns pet points; saves keep pets", () => {
+    const s = newState();
+    s.pets = [{ id: "a", species: "mushroom", level: 1, exp: 0, petPoints: 0, kills: 0, active: false }, { id: "b", species: "slime", level: 1, exp: 0, petPoints: 0, kills: 0, active: false }];
+    expect(setPetOut(s, "a")).toBe(true);
+    expect(setPetOut(s, "b")).toBe(true);
+    expect(s.pets.map((x) => x.active)).toEqual([false, true]);
+    setPetOut(s, "a");
+    enterField(s);
+    const p = s.player;
+    s.monsters = [{ x: p.x + 30, y: p.y, hp: 2, maxHp: 2, hitCd: 9, kind: "normal", species: "slime" }];
+    for (let i = 0; i < 5 && s.monsters.length; i++) step(s, { dx: 0, dy: 0, attack: false }, 0.016);
+    expect(s.monsters).toHaveLength(0); // the mushroom bit it (2 damage)
+    const pet = activePet(s)!;
+    expect(pet.kills).toBe(1);
+    expect(pet.petPoints).toBe(1);
+    expect(pet.exp).toBeGreaterThan(0);
+    pet.exp = 0; pet.level = 99;
+    s.monsters = [{ x: p.x + 30, y: p.y, hp: 1, maxHp: 1, hitCd: 9, kind: "normal", species: "slime" }];
+    pet.exp = 10 * 99 - 1;
+    s.petCd = 0;
+    for (let i = 0; i < 5 && s.monsters.length; i++) step(s, { dx: 0, dy: 0, attack: false }, 0.016);
+    expect(pet.level).toBe(100);
+    expect(petDamage(pet)).toBeLessThanOrEqual(2 * 5); // capped at 5x the species
+    const back = migrate(JSON.parse(JSON.stringify(s)));
+    expect(back.pets).toHaveLength(2);
+    expect(back.petPos).toBeUndefined();
+    const old = JSON.parse(JSON.stringify(newState())); delete old.pets; delete old.tamed;
+    expect(migrate(old).pets).toEqual([]);
   });
 });
