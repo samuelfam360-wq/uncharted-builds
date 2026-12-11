@@ -1,5 +1,5 @@
 import { SKILLS } from "./content";
-import { newProfessions, combinedSkillName, rollSeason, newSeason, initAllies, newMasteries, newState, newStats, type GameState } from "./engine";
+import { unstickPlayer, newProfessions, combinedSkillName, rollSeason, newSeason, initAllies, newMasteries, newState, newStats, type GameState } from "./engine";
 
 const SAVE_KEY = "gm-save-v1";
 const LOG_KEY = "gm-log-v1";
@@ -70,6 +70,7 @@ export function migrate(raw: unknown): GameState {
   out.player.cds = [0, 0, 0, 0];
   out.player.flashRange = 0;
   delete (out.player as { atkCd?: unknown }).atkCd;
+  unstickPlayer(out); // slice 27: never load inside the floor
   return out;
 }
 
