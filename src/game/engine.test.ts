@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { setClock, seasonIdAt, applySeasonClaim, heartsOf, traitSlots, knownTraits, activeTraits, learnTrait, toggleTrait, canBreed, breedPets, petName, petMult, tryTame, setPetOut, activePet, petDamage, tameHint, spawnMonsters, availableRankQuests, activeRankQuest, skillPower, weaponDamage, loseLevelRoll, setRandom, rankQuestKills, enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
+import { combinedSkillName, setClock, seasonIdAt, applySeasonClaim, heartsOf, traitSlots, knownTraits, activeTraits, learnTrait, toggleTrait, canBreed, breedPets, petName, petMult, tryTame, setPetOut, activePet, petDamage, tameHint, spawnMonsters, availableRankQuests, activeRankQuest, skillPower, weaponDamage, loseLevelRoll, setRandom, rankQuestKills, enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
 import { migrate } from "./save";
-import { JUNK_WEAPONS, MASTERY_TITLE_LEVEL, masteryXpNeeded } from "./content";
+import { JUNK_WEAPONS, MASTERY_TITLE_LEVEL, masteryXpNeeded, MASTERIES, SKILLS, ALLIES, MERGES, mergeTitleName, SEASONAL_TITLES } from "./content";
 import { FTILE, GROUND_TOP, MH, PH } from "./field";
 import { applyDeath, blocked, newState, nearbySpot, step, TILE } from "./engine";
 
@@ -166,7 +166,7 @@ describe("engine", () => {
     expect(mergeStatus(s, m)).toBe("done");
     expect(doMerge(s, "sword-staff")).toHaveLength(0);
     expect(s.masteries.sword.level).toBe(50); // originals kept
-    expect(titleName("merge-sword-staff")).toContain("spellblade");
+    expect(titleName("merge-sword-staff")).toContain("Spellblade");
     void ev;
   });
   it("a merge title gives a bigger placeholder bonus when equipped", () => {
@@ -497,7 +497,7 @@ describe("engine", () => {
     s.monsters = [{ x: 12 * TILE + 15, y: 4.5 * TILE, hp: 1, hitCd: 9, species: "apple" }];
     const ev = step(s, { dx: 0, dy: 0, attack: true }, 0.016);
     const k = ev.find((e) => e.type === "monster_killed");
-    expect(k).toMatchObject({ name: "Rotten Apple Knight", exp: 8, coins: 2 });
+    expect(k).toMatchObject({ name: "Rotcore Knight", exp: 8, coins: 2 });
   });
 
   it("slice 14: draft rank quests open with zones and only count their own monster", () => {
@@ -507,7 +507,7 @@ describe("engine", () => {
     s.rank = 2; // D opens the Damp Cave
     expect(availableRankQuests(s).map((q) => q.id)).toEqual(["pest-control", "bat-problem", "mushroom-harvest"]);
     expect(startQuest(s, "rank", "mushroom-harvest")).toBe(true);
-    expect(activeRankQuest(s).title).toBe("Mushroom Harvest");
+    expect(activeRankQuest(s).title).toBe("Grudge Match");
     expect(rankQuestKills(s)).toBe(2);
     s.weaponSlots[0] = "junk-sword";
     s.player.x = 12 * TILE; s.player.y = 4.5 * TILE; s.player.facing = { x: 1, y: 0 };
@@ -679,7 +679,7 @@ describe("engine", () => {
     expect(s.pets).toHaveLength(4); // the parents stay
     const baby = s.pets[3];
     expect(baby.species).toBe("mushroom+slime");
-    expect(petName(baby)).toBe("Grumpy Mushroom × Pigeon Slime".replace("Pigeon Slime", petName({ species: "slime" })));
+    expect(petName(baby)).toBe("Grudgeshroom × Pigeon Slime".replace("Pigeon Slime", petName({ species: "slime" })));
     expect(baby.level).toBe(1);
     expect(knownTraits(baby).sort()).toEqual(["pack-snack", "sharp-teeth"]);
     expect(baby.cap).toBe(10); // the higher parent's cap (mushroom 2 x 5)
@@ -707,7 +707,7 @@ describe("engine", () => {
     // claimed: it becomes a title for this season
     expect(applySeasonClaim(s, "season-slayer", "claimed", 999)).toMatch(/999 chances left/);
     expect(s.titles).toContain("season-slayer@2026-S4");
-    expect(titleName("season-slayer@2026-S4")).toBe("Seasonal Slayer (2026 season 4)");
+    expect(titleName("season-slayer@2026-S4")).toBe("Season Reaper (2026 season 4)");
     kill();
     expect(s.season.earned).toEqual([]); // already claimed this season
     // a save carried into the next season starts its counters again; unclaimed titles from last season are gone
@@ -719,5 +719,41 @@ describe("engine", () => {
     const old = JSON.parse(JSON.stringify(newState())); delete old.season;
     expect(migrate(old).season.id).toBe("2027-S1");
     setClock(Date.now);
+  });
+});
+
+describe("slice 21: names and full skill lists", () => {
+  it("every mastery has 4 skills with unique names and growing power", () => {
+    for (const m of MASTERIES) {
+      const list = SKILLS.filter((k) => k.mastery === m.id);
+      expect(list.map((k) => k.tier)).toEqual([1, 2, 3, 4]);
+      expect(list.map((k) => k.unlockAt)).toEqual([3, 15, 30, 45]);
+    }
+    expect(new Set(SKILLS.map((k) => k.name)).size).toBe(SKILLS.length);
+    expect(SKILLS.find((k) => k.id === "skill-sword")!.name).toBe("Rising Slash");
+    const s = newState(); const ev: ReturnType<typeof step> = [];
+    equipWeapon(s, 0, "junk-sword");
+    for (let l = 1; l < 45; l++) gainMastery(s, "sword", masteryXpNeeded(l), ev);
+    expect(ev.filter((e) => e.type === "skill_unlocked").map((e) => (e as { id: string }).id)).toEqual(["skill-sword", "skill2-sword", "skill3-sword", "skill4-sword"]);
+    const dmg = ["skill-sword", "skill2-sword", "skill3-sword", "skill4-sword"].map((id) => skillPower(s, id)!.damage);
+    expect(dmg[3]).toBeGreaterThan(dmg[2]); expect(dmg[2]).toBeGreaterThan(dmg[1]);
+  });
+  it("combined skills get a mixed name, and old placeholder names are fixed on load", () => {
+    expect(combinedSkillName(["skill-sword", "skill-staff"])).toBe("Rising Flick");
+    const s = newState(); const ev: ReturnType<typeof step> = [];
+    gainMastery(s, "sword", 6, ev); gainMastery(s, "staff", 6, ev);
+    const c = combineSkills(s, "skill-sword", "skill-staff")!;
+    expect(c.name).not.toContain("PLACEHOLDER");
+    c.name = "[PLACEHOLDER combined skill: x + y]";
+    expect(migrate(JSON.parse(JSON.stringify(s))).combined[0].name).toBe(combinedSkillName(c.parts));
+    // a save whose mastery is already past 30 gets the new third skill
+    const old = JSON.parse(JSON.stringify(newState())); old.masteries.hammer.level = 31;
+    expect(migrate(old).skills["skill3-hammer"]).toBeDefined();
+  });
+  it("allies, merges and seasonal titles use the new names", () => {
+    expect(ALLIES.map((a) => a.name)).toEqual(["Dax Ironvow", "Sable Nightwhistle"]);
+    expect(mergeTitleName(MERGES.find((m) => m.id === "holy-strength")!)).toBe("Divine Brawler");
+    expect(MERGES.find((m) => m.id === "sword-staff")!.note).toBe("spellblade"); // Samuel's description is kept
+    expect(SEASONAL_TITLES.map((t) => t.id)).toEqual(["season-slayer", "season-tamer", "season-climber"]);
   });
 });

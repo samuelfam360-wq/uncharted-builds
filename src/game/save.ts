@@ -1,5 +1,5 @@
 import { SKILLS } from "./content";
-import { rollSeason, newSeason, initAllies, newMasteries, newState, newStats, type GameState } from "./engine";
+import { combinedSkillName, rollSeason, newSeason, initAllies, newMasteries, newState, newStats, type GameState } from "./engine";
 
 const SAVE_KEY = "gm-save-v1";
 const LOG_KEY = "gm-log-v1";
@@ -36,7 +36,8 @@ export function migrate(raw: unknown): GameState {
   out.skills = s.skills ?? {};
   // saves from before skills existed: unlock the skill of every mastery already at the unlock level
   for (const sk of SKILLS) if (out.masteries[sk.mastery].level >= sk.unlockAt && !out.skills[sk.id]) out.skills[sk.id] = { level: 1, xp: 0 };
-  out.combined = s.combined ?? [];
+  // combined skill names follow their parts (slice 21 renamed the skills and dropped the placeholder name)
+  out.combined = (s.combined ?? []).map((c) => ({ ...c, name: combinedSkillName(c.parts) }));
   out.skillCds = {};
   out.zone = s.zone ?? 0;
   out.rank = s.rank ?? 0;
