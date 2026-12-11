@@ -1,5 +1,5 @@
 import { FIELD_PX_W, FIELD_START, FIELD_SPEED, FTILE, GRAVITY, GROUND_TOP, JUMP_V, MAX_FALL, MH, MW, PH, PW, SPAWN_COLS, SPECIAL_COL, isFloor, tileAtPx } from "./field";
-import { PROFESSIONS, PROF_CAP, profXpNeeded, PROF_BONUS_PER_LEVEL, MERCHANT_ROLL, COOK_HEAL, PROPERTIES, RENT_CAP_HOURS, FLIP_PROFIT, type ProfessionId, SEASON_MONTHS, SEASONAL_TITLES, type SeasonStat, BOND_HEARTS, BOND_PER_HEART, BOND_GAIN, TRAIT_COST, TRAIT_SLOT_HEARTS, BREED_LEVEL, BREED_TAMING_LEVEL, PET_TRAITS, LEARNABLE_TRAITS, SPECIES_TRAIT, TAME_HP_SHARE, TAME_REACH, PET_LEVEL_CAP, PET_ATTACK_SECONDS, PET_POINTS, PET_CAP_MULT, PET_RANGE, PET_LIMIT, petExpNeeded, TAME_CONDITIONS, RANK_QUESTS, SPECIES, ZONE_SPECIES, SKILL_TIER_DAMAGE, SKILL_TIER_RANGE, HIDDEN_TITLES, SLIME_MERCY_DEATHS, SLIME_MERCY_MISS, LAST_BREATH_DAMAGE, JUNK_CONNOISSEUR_DAMAGE, LEVEL_LOSS_CHANCE, ACCOUNTANT_MULT, BOARD_MANAGER_COINS, COOK_MAX_HP, FRONT_DESK_KILL_CUT, PET_KEEPER_COINS, ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
+import { BRIBE_CAUGHT_CHANCE, BRIBE_DISCOUNT, BOUGHT_TITLE_COINS, bribeCost, PROFESSIONS, PROF_CAP, profXpNeeded, PROF_BONUS_PER_LEVEL, MERCHANT_ROLL, COOK_HEAL, PROPERTIES, RENT_CAP_HOURS, FLIP_PROFIT, type ProfessionId, SEASON_MONTHS, SEASONAL_TITLES, type SeasonStat, BOND_HEARTS, BOND_PER_HEART, BOND_GAIN, TRAIT_COST, TRAIT_SLOT_HEARTS, BREED_LEVEL, BREED_TAMING_LEVEL, PET_TRAITS, LEARNABLE_TRAITS, SPECIES_TRAIT, TAME_HP_SHARE, TAME_REACH, PET_LEVEL_CAP, PET_ATTACK_SECONDS, PET_POINTS, PET_CAP_MULT, PET_RANGE, PET_LIMIT, petExpNeeded, TAME_CONDITIONS, RANK_QUESTS, SPECIES, ZONE_SPECIES, SKILL_TIER_DAMAGE, SKILL_TIER_RANGE, HIDDEN_TITLES, SLIME_MERCY_DEATHS, SLIME_MERCY_MISS, LAST_BREATH_DAMAGE, JUNK_CONNOISSEUR_DAMAGE, LEVEL_LOSS_CHANCE, ACCOUNTANT_MULT, BOARD_MANAGER_COINS, COOK_MAX_HP, FRONT_DESK_KILL_CUT, PET_KEEPER_COINS, ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
 
 export const TILE = 32;
 export const MAP_W = 20;
@@ -134,7 +134,8 @@ export type GameEvent =
   | { type: "prof_level_up"; id: ProfessionId; level: number }
   | { type: "rent_collected"; coins: number }
   | { type: "property_bought"; id: string }
-  | { type: "property_sold"; id: string; coins: number };
+  | { type: "property_sold"; id: string; coins: number }
+  | { type: "bribe_caught"; coins: number };
 
 export const START = { x: 3.5 * TILE, y: 11 * TILE };
 
@@ -1046,7 +1047,7 @@ export function workShift(s: GameState, id: ProfessionId): GameEvent[] {
   const ev: GameEvent[] = [];
   const prof = PROFESSIONS.find((p) => p.id === id);
   if (!prof || profWait(s, id) > 0) return ev;
-  let coins = profPay(s, id), note = "";
+  let coins = profPay(s, id) + (s.equippedTitle === "hidden-bought-and-paid-for" ? BOUGHT_TITLE_COINS : 0), note = "";
   if (id === "merchant") {
     const r = rand();
     if (r < MERCHANT_ROLL.double) { coins *= 2; note = "A noble overpaid. Double coins!"; }
@@ -1104,5 +1105,27 @@ export function sellProperty(s: GameState, propId: string): GameEvent[] {
   delete s.properties[propId];
   const ev: GameEvent[] = [{ type: "property_sold", id: propId, coins }];
   profXp(s, "property", 3, ev);
+  return ev;
+}
+
+// ---- rank bribery (slice 23) ----
+const earnTitle = (s: GameState, id: string, ev: GameEvent[]) => { if (!s.titles.includes(id)) { s.titles.push(id); ev.push({ type: "title_earned", id }); } };
+export const bribePrice = (s: GameState) => Math.round(bribeCost(s.rank) * (s.equippedTitle === "hidden-caught-red-handed" ? 1 - BRIBE_DISCOUNT : 1));
+export const canBribe = (s: GameState) => s.rank < RANKS.length - 1 && !rankUpReady(s) && !s.active && s.player.coins >= bribePrice(s);
+// Pay the clerk. Caught: the coins are gone and the rank stays. Not caught: the rank-up happens right away.
+export function bribe(s: GameState): GameEvent[] {
+  if (!canBribe(s)) return [];
+  const ev: GameEvent[] = [];
+  const price = bribePrice(s);
+  s.player.coins -= price;
+  if (rand() < BRIBE_CAUGHT_CHANCE) {
+    ev.push({ type: "bribe_caught", coins: price });
+    earnTitle(s, "hidden-caught-red-handed", ev);
+    return ev;
+  }
+  const r = rankReq(s.rank);
+  s.rankProgress = { quests: r.quests, special: true, exam: true };
+  ev.push(...rankUp(s));
+  earnTitle(s, "hidden-bought-and-paid-for", ev);
   return ev;
 }

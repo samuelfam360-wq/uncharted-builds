@@ -243,6 +243,8 @@ export const HIDDEN_TITLES: HiddenTitle[] = [
   { id: "hidden-slime-mercy", name: "Slime Mercy", how: "Be defeated by slimes 20 times", perk: "Slime hits miss 1 time in 4" },
   { id: "hidden-last-breath", name: "Last Breath", how: "Defeat a monster while you have 1 HP", perk: "+2 attack damage while you have 1 HP" },
   { id: "hidden-junk-connoisseur", name: "Junk Connoisseur", how: "Hit monsters with all 10 junk weapons", perk: "+1 damage with every junk weapon" },
+  { id: "hidden-bought-and-paid-for", name: "Bought and Paid For", how: "Bribe your way up a rank", perk: "+1 coin from every job shift" },
+  { id: "hidden-caught-red-handed", name: "Caught Red-Handed", how: "Get caught bribing the night clerk", perk: "Bribes cost 20% less (the clerk feels bad)" },
 ];
 export const SLIME_MERCY_DEATHS = 20;
 export const SLIME_MERCY_MISS = 0.25;
@@ -358,3 +360,13 @@ export const PROPERTIES: Property[] = [
 ];
 export const RENT_CAP_HOURS = 8;
 export const FLIP_PROFIT = 0.05; // per Property Seller level
+
+// ---- Slice 23 (rank bribery) ----
+// Design doc 12.1: rank is status only, and "It can even be bribed". Smudge the night clerk takes coins to skip what is
+// left of your current rank-up (quests, special quest and exam). The clerk, the price, the chance of getting caught and
+// the two joke titles are Claude's DRAFT. The price doubles every rank. If you are caught you lose the coins and keep your rank.
+export const BRIBE_CLERK = "Smudge, the night clerk";
+export const bribeCost = (rankIndex: number) => 25 * 2 ** rankIndex; // F to E 25, ... SS to SSS 3200
+export const BRIBE_CAUGHT_CHANCE = 0.25;
+export const BRIBE_DISCOUNT = 0.2; // with Caught Red-Handed equipped
+export const BOUGHT_TITLE_COINS = 1; // with Bought and Paid For equipped

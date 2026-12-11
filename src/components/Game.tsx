@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PROFESSIONS, PROF_CAP, profXpNeeded, PROPERTIES, RENT_CAP_HOURS, SEASONAL_TITLES, SEASON_CAP, BOND_HEARTS, TRAIT_COST, BREED_LEVEL, PET_TRAITS, LEARNABLE_TRAITS, PET_LEVEL_CAP, PET_LIMIT, petExpNeeded, APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, SEAL_TEXT, SEALED_DOOR_TEXT, HOLOGRAM_INTRO, PREVIEW_MORE, TIPS, ALLIES, allyRankCost, WIN_TEXT, RANK_NAMES, HIDDEN_TITLES, STAFF, STAFF_EFFECTS, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
+import { BRIBE_CLERK, BRIBE_CAUGHT_CHANCE, PROFESSIONS, PROF_CAP, profXpNeeded, PROPERTIES, RENT_CAP_HOURS, SEASONAL_TITLES, SEASON_CAP, BOND_HEARTS, TRAIT_COST, BREED_LEVEL, PET_TRAITS, LEARNABLE_TRAITS, PET_LEVEL_CAP, PET_LIMIT, petExpNeeded, APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, SEAL_TEXT, SEALED_DOOR_TEXT, HOLOGRAM_INTRO, PREVIEW_MORE, TIPS, ALLIES, allyRankCost, WIN_TEXT, RANK_NAMES, HIDDEN_TITLES, STAFF, STAFF_EFFECTS, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
 import {
-  GRIDS, workShift, profPay, profWait, rentDue, collectRent, buyProperty, sellProperty, flipPrice, seasonLabel, seasonTitleId, rollSeason, petName, heartsOf, traitSlots, knownTraits, activeTraits, learnTrait, toggleTrait, canBreed, breedPets, petBiteSeconds, tryTame, setPetOut, activePet, petDamage, tameHint, hasTamerWeapon, speciesById, MAP_H, MAP_W, SPOT_LABEL, TILE, addTip, allyRankUp, canAllyRankUp, canEnterZone, canFreeMaster, freeMaster, winChecks, canHire, cancelQuest, mergePreview, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, rankQuestKills, activeRankQuest, availableRankQuests, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
+  GRIDS, bribe, bribePrice, canBribe, workShift, profPay, profWait, rentDue, collectRent, buyProperty, sellProperty, flipPrice, seasonLabel, seasonTitleId, rollSeason, petName, heartsOf, traitSlots, knownTraits, activeTraits, learnTrait, toggleTrait, canBreed, breedPets, petBiteSeconds, tryTame, setPetOut, activePet, petDamage, tameHint, hasTamerWeapon, speciesById, MAP_H, MAP_W, SPOT_LABEL, TILE, addTip, allyRankUp, canAllyRankUp, canEnterZone, canFreeMaster, freeMaster, winChecks, canHire, cancelQuest, mergePreview, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, rankQuestKills, activeRankQuest, availableRankQuests, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
   type GameEvent, type GameState, type Spot,
 } from "@/game/engine";
 import { loadState, logAction, resetSave, saveState } from "@/game/save";
@@ -511,6 +511,18 @@ function RankSection({ s, commit, say, openMsg, btn }: { s: GameState; commit: (
           for (const e of rankUp(s)) { logAction(e.type, { ...e }); if (e.type === "rank_up") say(`Rank up! Rank ${e.rank}`); if (e.type === "master_sealed") openMsg(SEAL_TEXT); }
           commit();
         }}>Rank up</button>
+      )}
+      {!last && !rankUpReady(s) && (
+        <button className={`${btn} disabled:opacity-50`} disabled={!canBribe(s)} title={s.active ? "Finish or drop your quest first" : ""} onClick={() => {
+          for (const e of bribe(s)) {
+            logAction(e.type, { ...e });
+            if (e.type === "bribe_caught") say(`Caught! The guild keeps your ${e.coins} coins and your rank stays.`);
+            if (e.type === "rank_up") say(`${BRIBE_CLERK} winks. Rank ${e.rank}!`);
+            if (e.type === "master_sealed") openMsg(SEAL_TEXT);
+            if (e.type === "title_earned") say(`New title: ${titleName(e.id)}`);
+          }
+          commit();
+        }}>Slip {BRIBE_CLERK} {bribePrice(s)} coins to skip the rest of this rank-up ({Math.round(BRIBE_CAUGHT_CHANCE * 100)}% chance you get caught) [DRAFT]</button>
       )}
     </div>
   );
