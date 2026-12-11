@@ -40,6 +40,8 @@ export const SPOT_LABEL: Record<Spot, string> = {
 
 export type MonsterKind = "normal" | "special" | "exam";
 export type Monster = { x: number; y: number; hp: number; maxHp?: number; kind?: MonsterKind; hitCd: number; dir?: number; species?: string };
+// A flying shot from a ranged or magic weapon. Not kept in saves.
+export type Shot = { x: number; y: number; vx: number; vy: number; left: number; weaponId: string; mastery: MasteryId; pierce: boolean; hit: Monster[] };
 export type ActiveQuest = { type: "rank"; kills: number; questId?: string } | { type: "special" } | { type: "exam" };
 export type RankProgress = { quests: number; special: boolean; exam: boolean };
 export type Player = {
@@ -82,6 +84,7 @@ export type GameState = {
   mode: Mode;
   player: Player;
   monsters: Monster[];
+  shots: Shot[];
 };
 export type GameEvent =
   | { type: "monster_killed"; exp: number; coins: number; name?: string }
@@ -137,6 +140,7 @@ export function newState(name = "Adventurer"): GameState {
     mode: "hall",
     player: { x: START.x, y: START.y, hp: 10, maxHp: 10, coins: 0, exp: 0, level: 1, facing: { x: 0, y: 1 }, cds: [0, 0, 0, 0], atkFlash: 0, flashRange: 0, invuln: 0 },
     monsters: [],
+    shots: [],
   };
 }
 
@@ -349,7 +353,7 @@ export function applyDeath(s: GameState): "coin" | "exp" | "nothing" {
   else if (s.player.exp > 0) { s.player.exp = Math.max(0, s.player.exp - 5); lost = "exp"; }
   s.player.hp = s.player.maxHp;
   s.player.x = START.x; s.player.y = START.y;
-  s.zone = 0; s.mode = "hall"; s.monsters = [];
+  s.zone = 0; s.mode = "hall"; s.monsters = []; s.shots = [];
   p0.vy = 0;
   return lost;
 }
@@ -365,6 +369,35 @@ function hitMonster(s: GameState, m: Monster, w: Weapon, ev: GameEvent[]) {
   m.hp -= weaponDamage(s, w);
   gainMastery(s, w.mastery, 1, ev);
   if (!s.stats.weaponsUsed.includes(w.id)) { s.stats.weaponsUsed.push(w.id); checkHidden(s, ev); }
+}
+function fire(s: GameState, w: Weapon, x: number, y: number, dx: number, dy: number) {
+  if (!w.shot) return;
+  s.player.flashRange = 0;
+  s.shots.push({ x, y, vx: dx * w.shot.speed, vy: dy * w.shot.speed, left: w.range, weaponId: w.id, mastery: w.mastery, pierce: w.shot.pierce, hit: [] });
+}
+const SHOT_HIT = 14; // placeholder: how close a shot must pass to hit
+// Move shots, hit monsters (a piercing shot hits each monster once), drop shots that hit a wall or fly their range.
+function moveShots(s: GameState, dt: number, ev: GameEvent[], wall: (x: number, y: number) => boolean) {
+  const keep: Shot[] = [];
+  for (const sh of s.shots) {
+    const w = JUNK_WEAPONS.find((x) => x.id === sh.weaponId);
+    const stepLen = Math.hypot(sh.vx, sh.vy) * dt;
+    const n = Math.max(1, Math.ceil(stepLen / 6));
+    let alive = !!w;
+    for (let i = 0; i < n && alive; i++) {
+      sh.x += (sh.vx * dt) / n; sh.y += (sh.vy * dt) / n; sh.left -= stepLen / n;
+      if (sh.left <= 0 || wall(sh.x, sh.y)) { alive = false; break; }
+      for (const m of s.monsters) {
+        if (m.hp <= 0 || sh.hit.includes(m)) continue;
+        if (Math.abs(m.x - sh.x) < SHOT_HIT && Math.abs(m.y - sh.y) < SHOT_HIT + 6) {
+          hitMonster(s, m, w!, ev); sh.hit.push(m);
+          if (!sh.pierce) { alive = false; break; }
+        }
+      }
+    }
+    if (alive) keep.push(sh);
+  }
+  s.shots = keep;
 }
 function monsterHitsPlayer(s: GameState, m: Monster, ev: GameEvent[]) {
   const p = s.player;
@@ -420,6 +453,7 @@ export function step(s: GameState, input: Input, dt: number): GameEvent[] {
       if (p.cds[slot] > 0) continue;
       p.cds[slot] = w.cooldown; p.atkFlash = 0.12; p.flashRange = w.range;
       const f = p.facing, fl = Math.hypot(f.x, f.y) || 1;
+      if (w.shot) { fire(s, w, p.x, p.y, f.x / fl, f.y / fl); continue; }
       for (const m of s.monsters) {
         const to = { x: m.x - p.x, y: m.y - p.y };
         const d = Math.hypot(to.x, to.y);
@@ -428,6 +462,7 @@ export function step(s: GameState, input: Input, dt: number): GameEvent[] {
       }
     }
   }
+  moveShots(s, dt, ev, (x, y) => SOLID.has(tileAt(x, y, s.zone)));
 
   for (const m of s.monsters) {
     m.hitCd = Math.max(0, m.hitCd - dt);
@@ -481,13 +516,13 @@ function settle(s: GameState, ev: GameEvent[]) {
 export function enterField(s: GameState, ev: GameEvent[] = []) {
   s.mode = "field";
   s.player.x = FIELD_START.x; s.player.y = FIELD_START.y; s.player.vy = 0; s.player.onGround = true;
-  s.monsters = spawnMonsters(s.zone, s.active);
+  s.monsters = spawnMonsters(s.zone, s.active); s.shots = [];
   ev.push({ type: "zone_changed", zone: s.zone });
 }
 export function leaveField(s: GameState) {
   s.mode = "hall";
   s.player.x = 17.5 * TILE; s.player.y = 7.5 * TILE; s.player.vy = 0;
-  s.monsters = [];
+  s.monsters = []; s.shots = [];
 }
 const floorUnder = (zone: number, x: number, y: number) => isFloor(tileAtPx(zone, x - PW + 1, y)) || isFloor(tileAtPx(zone, x + PW - 1, y));
 
@@ -526,12 +561,14 @@ function stepField(s: GameState, input: Input, dt: number, ev: GameEvent[]) {
     for (const { slot, weapon: w } of equippedWeapons(s)) {
       if (p.cds[slot] > 0) continue;
       p.cds[slot] = w.cooldown; p.atkFlash = 0.12; p.flashRange = w.range;
+      if (w.shot) { fire(s, w, p.x, p.y - 4, p.facing.x >= 0 ? 1 : -1, 0); continue; }
       for (const m of s.monsters) {
         const ahead = (m.x - p.x) * p.facing.x;
         if (ahead >= -12 && ahead <= w.range + MW && Math.abs(m.y - p.y) < 26) hitMonster(s, m, w, ev);
       }
     }
   }
+  moveShots(s, dt, ev, (x, y) => tileAtPx(z, x, y) === "#");
 
   for (const m of s.monsters) {
     m.hitCd = Math.max(0, m.hitCd - dt);
