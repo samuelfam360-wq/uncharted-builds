@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BOND_HEARTS, TRAIT_COST, BREED_LEVEL, PET_TRAITS, LEARNABLE_TRAITS, PET_LEVEL_CAP, PET_LIMIT, petExpNeeded, APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, SEAL_TEXT, SEALED_DOOR_TEXT, HOLOGRAM_INTRO, PREVIEW_MORE, TIPS, ALLIES, allyRankCost, WIN_TEXT, RANK_NAMES, HIDDEN_TITLES, STAFF, STAFF_EFFECTS, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
+import { SEASONAL_TITLES, SEASON_CAP, BOND_HEARTS, TRAIT_COST, BREED_LEVEL, PET_TRAITS, LEARNABLE_TRAITS, PET_LEVEL_CAP, PET_LIMIT, petExpNeeded, APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, SEAL_TEXT, SEALED_DOOR_TEXT, HOLOGRAM_INTRO, PREVIEW_MORE, TIPS, ALLIES, allyRankCost, WIN_TEXT, RANK_NAMES, HIDDEN_TITLES, STAFF, STAFF_EFFECTS, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
 import {
-  GRIDS, petName, heartsOf, traitSlots, knownTraits, activeTraits, learnTrait, toggleTrait, canBreed, breedPets, petBiteSeconds, tryTame, setPetOut, activePet, petDamage, tameHint, hasTamerWeapon, speciesById, MAP_H, MAP_W, SPOT_LABEL, TILE, addTip, allyRankUp, canAllyRankUp, canEnterZone, canFreeMaster, freeMaster, winChecks, canHire, cancelQuest, mergePreview, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, rankQuestKills, activeRankQuest, availableRankQuests, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
+  GRIDS, seasonLabel, seasonTitleId, rollSeason, petName, heartsOf, traitSlots, knownTraits, activeTraits, learnTrait, toggleTrait, canBreed, breedPets, petBiteSeconds, tryTame, setPetOut, activePet, petDamage, tameHint, hasTamerWeapon, speciesById, MAP_H, MAP_W, SPOT_LABEL, TILE, addTip, allyRankUp, canAllyRankUp, canEnterZone, canFreeMaster, freeMaster, winChecks, canHire, cancelQuest, mergePreview, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, rankQuestKills, activeRankQuest, availableRankQuests, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
   type GameEvent, type GameState, type Spot,
 } from "@/game/engine";
 import { loadState, logAction, resetSave, saveState } from "@/game/save";
@@ -82,6 +82,7 @@ export default function Game() {
         if (e.type === "pet_tamed") say(`Tamed a ${e.name}! It joins you as a pet.`);
         if (e.type === "tame_failed") say(e.reason);
         if (e.type === "pet_level_up") say(`Your ${e.name} is now level ${e.level}`);
+        if (e.type === "seasonal_earned") say(`Seasonal title earned: ${SEASONAL_TITLES.find((x) => x.id === e.id)?.name}. Claim it online while chances last.`);
         if (e.type === "pet_heart") say(`Your ${e.name} now has ${e.hearts} bond heart${e.hearts === 1 ? "" : "s"}`);
         if (e.type === "mastery_level_up") say(`${MASTERIES.find((m) => m.id === e.mastery)?.name} mastery level ${e.level}`);
         if (e.type === "title_earned") say(`New title: ${titleName(e.id)}`);
@@ -206,7 +207,7 @@ export default function Game() {
           >Attack</button>
         </div>
       </div>
-      <CloudBar getState={getState} replaceState={replaceState} />
+      <CloudBar getState={getState} replaceState={replaceState} commit={commit} />
       <p className="text-xs text-muted">
         Dying costs 1 coin (or 5 EXP), and sometimes a level [DRAFT chance]. PC: A/D or left/right to move, W/up/K to jump (in fields), Space to attack, 1-8 skills, E to use, T to tame (Tamer weapon equipped, monster below 30% HP). Walk through the east door of the hall to reach the field; walk left in a field to return. {PLACEHOLDER_NOTE}{" "}
         <button className="underline" onClick={() => { resetSave(); stateRef.current = newState(); force((n) => n + 1); }}>Reset save</button>
@@ -311,6 +312,7 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }:
     );
   }
   if (kind === "titles") {
+    rollSeason(s);
     return (
       <div className={box}><b>Titles</b> <span className="text-muted">(equip one; free to switch; equipped title gives +{TITLE_BONUS_HP} max HP, merge titles +2 [PLACEHOLDER bonuses])</span>
         {s.titles.length === 0 && <p className="mt-2">No titles yet. Reach mastery level {MASTERY_TITLE_LEVEL} in a weapon.</p>}
@@ -321,6 +323,11 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }:
         ))}
         {s.equippedTitle?.startsWith("hidden-") && <p className="mt-2">Perk: {HIDDEN_TITLES.find((h) => h.id === s.equippedTitle)?.perk} [DRAFT]</p>}
         <p className="mt-2 text-muted">Hidden titles: {HIDDEN_TITLES.filter((h) => s.titles.includes(h.id)).length}/{HIDDEN_TITLES.length} found. The rest are ???.</p>
+        <p className="mt-3"><b>Seasonal titles, {seasonLabel(s.season.id)}</b> <span className="text-muted">(seasons last 3 months; earn them offline, claim them online; only the first {SEASON_CAP} players get each one; titles and goals are DRAFT)</span></p>
+        {SEASONAL_TITLES.map((t) => {
+          const have = s.titles.includes(seasonTitleId(t.id, s.season.id)), ready = s.season.earned.includes(t.id);
+          return <div key={t.id} className="mt-1 flex justify-between rounded bg-panel-2 px-2 py-1"><span>{t.name}: {t.how}</span><span>{have ? "claimed" : ready ? "ready to claim online" : `${Math.min(s.season[t.stat], t.goal)}/${t.goal}`}</span></div>;
+        })}
         {closeBtn}
       </div>
     );

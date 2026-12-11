@@ -287,3 +287,17 @@ export const PET_TRAITS: PetTrait[] = [
 ];
 export const LEARNABLE_TRAITS = ["sharp-teeth", "quick-bite", "long-leash"];
 export const SPECIES_TRAIT: Record<string, string> = { slime: "pack-snack", "cave-bat": "quick-bite", mushroom: "sharp-teeth", apple: "long-leash" };
+
+// ---- Slice 20 (seasonal titles) ----
+// Decided: seasonal or limited titles can be earned offline but only claimed online; the game says how many chances are left
+// or "sorry, fully claimed". Samuel picked option 2: seasons last 3 months and only the first 1,000 players can claim each title.
+// The three titles, their names and goals are Claude's DRAFT. Keep the ids in step with claim_seasonal_title() in supabase/migrations.
+export const SEASON_MONTHS = 3;
+export const SEASON_CAP = 1000;
+export type SeasonStat = "kills" | "tames" | "quests";
+export type SeasonalTitle = { id: string; name: string; how: string; stat: SeasonStat; goal: number };
+export const SEASONAL_TITLES: SeasonalTitle[] = [
+  { id: "season-slayer", name: "Seasonal Slayer", how: "Defeat 100 monsters this season", stat: "kills", goal: 100 },
+  { id: "season-tamer", name: "Seasonal Tamer", how: "Tame 3 pets this season", stat: "tames", goal: 3 },
+  { id: "season-climber", name: "Seasonal Climber", how: "Finish 5 rank quests this season", stat: "quests", goal: 5 },
+];

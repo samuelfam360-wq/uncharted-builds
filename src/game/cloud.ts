@@ -1,8 +1,8 @@
 // Slice 16: online save. Offline-first: the game always saves on this device; when the player is signed in
 // (Supabase email link), the save is also kept online in public.guild_master_saves (one row per player).
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { RANKS } from "./content";
-import type { GameState } from "./engine";
+import { RANKS, SEASON_CAP } from "./content";
+import type { ClaimResult, GameState } from "./engine";
 
 // Public values (safe in the browser; row level security keeps each save private to its player).
 const URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "https://bpoggxfyxmcaygjhnbfw.supabase.co";
@@ -41,6 +41,26 @@ export async function pushCloudSave(userId: string, s: GameState, savedAt: numbe
   const { error } = await c.from(TABLE).upsert({ user_id: userId, save: s, saved_at: new Date(savedAt).toISOString() });
   if (error) throw new Error(error.message);
 }
+
+// ---- Slice 20: seasonal title claims (first 1,000 players per title per season, checked on the server) ----
+export async function claimSeasonalTitle(season: string, title: string): Promise<{ result: ClaimResult; remaining: number | null }> {
+  const c = cloud();
+  if (!c) return { result: "signin", remaining: null };
+  const { data, error } = await c.rpc("claim_seasonal_title", { p_season: season, p_title: title });
+  if (error) throw new Error(error.message);
+  const row = (Array.isArray(data) ? data[0] : data) as { result: ClaimResult; remaining: number | null } | undefined;
+  return row ?? { result: "unknown", remaining: null };
+}
+
+// How many players claimed each seasonal title this season.
+export async function fetchSeasonCounts(season: string): Promise<Record<string, number>> {
+  const c = cloud();
+  if (!c) return {};
+  const { data, error } = await c.rpc("seasonal_title_counts", { p_season: season });
+  if (error) throw new Error(error.message);
+  return Object.fromEntries(((data ?? []) as { title_id: string; claimed: number }[]).map((r) => [r.title_id, Number(r.claimed)]));
+}
+export const chancesLeft = (counts: Record<string, number>, title: string) => Math.max(0, SEASON_CAP - (counts[title] ?? 0));
 
 // ---- pure helpers (tested) ----
 

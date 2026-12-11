@@ -1,5 +1,5 @@
 import { FIELD_PX_W, FIELD_START, FIELD_SPEED, FTILE, GRAVITY, GROUND_TOP, JUMP_V, MAX_FALL, MH, MW, PH, PW, SPAWN_COLS, SPECIAL_COL, isFloor, tileAtPx } from "./field";
-import { BOND_HEARTS, BOND_PER_HEART, BOND_GAIN, TRAIT_COST, TRAIT_SLOT_HEARTS, BREED_LEVEL, BREED_TAMING_LEVEL, PET_TRAITS, LEARNABLE_TRAITS, SPECIES_TRAIT, TAME_HP_SHARE, TAME_REACH, PET_LEVEL_CAP, PET_ATTACK_SECONDS, PET_POINTS, PET_CAP_MULT, PET_RANGE, PET_LIMIT, petExpNeeded, TAME_CONDITIONS, RANK_QUESTS, SPECIES, ZONE_SPECIES, SKILL2_DAMAGE_MULT, HIDDEN_TITLES, SLIME_MERCY_DEATHS, SLIME_MERCY_MISS, LAST_BREATH_DAMAGE, JUNK_CONNOISSEUR_DAMAGE, LEVEL_LOSS_CHANCE, ACCOUNTANT_MULT, BOARD_MANAGER_COINS, COOK_MAX_HP, FRONT_DESK_KILL_CUT, PET_KEEPER_COINS, ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
+import { SEASON_MONTHS, SEASONAL_TITLES, type SeasonStat, BOND_HEARTS, BOND_PER_HEART, BOND_GAIN, TRAIT_COST, TRAIT_SLOT_HEARTS, BREED_LEVEL, BREED_TAMING_LEVEL, PET_TRAITS, LEARNABLE_TRAITS, SPECIES_TRAIT, TAME_HP_SHARE, TAME_REACH, PET_LEVEL_CAP, PET_ATTACK_SECONDS, PET_POINTS, PET_CAP_MULT, PET_RANGE, PET_LIMIT, petExpNeeded, TAME_CONDITIONS, RANK_QUESTS, SPECIES, ZONE_SPECIES, SKILL2_DAMAGE_MULT, HIDDEN_TITLES, SLIME_MERCY_DEATHS, SLIME_MERCY_MISS, LAST_BREATH_DAMAGE, JUNK_CONNOISSEUR_DAMAGE, LEVEL_LOSS_CHANCE, ACCOUNTANT_MULT, BOARD_MANAGER_COINS, COOK_MAX_HP, FRONT_DESK_KILL_CUT, PET_KEEPER_COINS, ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
 
 export const TILE = 32;
 export const MAP_W = 20;
@@ -57,6 +57,8 @@ export type Player = {
   facing: { x: number; y: number }; cds: number[]; atkFlash: number; flashRange: number; invuln: number;
 };
 export type Mastery = { level: number; xp: number };
+// This season's counters and the seasonal titles earned (offline is fine) but not yet claimed online.
+export type SeasonProgress = { id: string; kills: number; tames: number; quests: number; earned: string[] };
 export type Combined = { id: string; name: string; parts: [string, string] };
 export type Flags = { registered: boolean; tested: boolean; questTaken: boolean; questDone: boolean };
 // Counters for hidden titles (and later the play reports).
@@ -92,6 +94,7 @@ export type GameState = {
   monsters: Monster[];
   shots: Shot[];
   pets: Pet[];
+  season: SeasonProgress;
   tamed: string[]; // species tamed at least once (their hidden condition is then shown)
   petPos?: { x: number; y: number }; // where the pet out is drawn (not saved)
   petCd?: number;
@@ -122,7 +125,8 @@ export type GameEvent =
   | { type: "tame_failed"; reason: string }
   | { type: "pet_level_up"; name: string; level: number }
   | { type: "pet_heart"; name: string; hearts: number }
-  | { type: "pet_bred"; id: string; name: string };
+  | { type: "pet_bred"; id: string; name: string }
+  | { type: "seasonal_earned"; id: string };
 
 export const START = { x: 3.5 * TILE, y: 11 * TILE };
 
@@ -158,6 +162,7 @@ export function newState(name = "Adventurer"): GameState {
     shots: [],
     pets: [],
     tamed: [],
+    season: newSeason(),
   };
 }
 
@@ -352,6 +357,7 @@ export function doMerge(s: GameState, mergeId: string): GameEvent[] {
 export function titleName(id: string): string {
   const h = HIDDEN_TITLES.find((t) => t.id === id);
   if (h) return h.name;
+  if (id.includes("@")) { const [base, season] = id.split("@"); const t = SEASONAL_TITLES.find((x) => x.id === base); return t ? `${t.name} (${seasonLabel(season)})` : id; }
   if (id.startsWith("merge-")) { const m = MERGES.find((x) => mergeTitleId(x.id) === id); return m ? mergeTitleName(m) : id; }
   return BASIC_TITLES.find((t) => t.id === id)?.name ?? id;
 }
@@ -514,6 +520,7 @@ function settle(s: GameState, ev: GameEvent[]) {
       const coins = sp.coins * zm + (hasStaff(s, "pet-keeper") ? PET_KEEPER_COINS : 0);
       ev.push({ type: "monster_killed", exp: sp.exp * zm, coins, name: sp.name });
       gain(s, sp.exp * zm, coins, ev);
+      seasonCount(s, "kills", ev);
       petGain(s, sp.exp * zm, dm.kind === "special" || dm.kind === "exam", ev);
       progressQuest(s, dm, ev);
       if (s.flags.questTaken && !s.flags.questDone) {
@@ -623,7 +630,7 @@ function progressQuest(s: GameState, m: Monster, ev: GameEvent[]) {
     if (q.species && (m.species ?? "slime") !== q.species) return;
     a.kills += 1;
     if (a.kills >= rankQuestKills(s)) {
-      s.rankProgress.quests += 1; s.active = null; ev.push({ type: "rank_quest_done" }); addFunds(s, FUNDS_PER_QUEST.rank, ev);
+      s.rankProgress.quests += 1; s.active = null; ev.push({ type: "rank_quest_done" }); seasonCount(s, "quests", ev); addFunds(s, FUNDS_PER_QUEST.rank, ev);
       if (hasStaff(s, "quest-board-manager")) gain(s, 0, BOARD_MANAGER_COINS, ev);
     }
   } else if (a.type === "special" && kind === "special") {
@@ -899,6 +906,7 @@ export function tryTame(s: GameState): GameEvent[] {
   if (!activePet(s)) pet.active = true;
   best.hp = 0;
   ev.push({ type: "pet_tamed", id: pet.id, name });
+  seasonCount(s, "tames", ev);
   settle(s, ev);
   return ev;
 }
@@ -949,4 +957,49 @@ function petGain(s: GameState, exp: number, boss: boolean, ev: GameEvent[]) {
     ev.push({ type: "pet_level_up", name: petName(pet), level: pet.level });
   }
   if (pet.level >= PET_LEVEL_CAP) pet.exp = 0;
+}
+
+// ---- seasonal titles (Slice 20) ----
+// Clock source (tests can swap it).
+let clock: () => number = Date.now;
+export function setClock(f: () => number) { clock = f; }
+// Seasons are 3 months, by UTC: 2026-S4 is October to December 2026.
+export function seasonIdAt(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getUTCFullYear()}-S${Math.floor(d.getUTCMonth() / SEASON_MONTHS) + 1}`;
+}
+export const currentSeasonId = () => seasonIdAt(clock());
+export const seasonLabel = (id: string) => id.replace("-S", " season ");
+export const newSeason = (id = currentSeasonId()): SeasonProgress => ({ id, kills: 0, tames: 0, quests: 0, earned: [] });
+export const seasonTitleId = (base: string, season: string) => `${base}@${season}`;
+// A new season starts fresh. Titles earned last season but never claimed are gone (the season ended).
+export function rollSeason(s: GameState) {
+  const now = currentSeasonId();
+  if (!s.season || s.season.id !== now) s.season = newSeason(now);
+}
+function seasonCount(s: GameState, stat: SeasonStat, ev: GameEvent[]) {
+  rollSeason(s);
+  s.season[stat] += 1;
+  for (const t of SEASONAL_TITLES) {
+    if (t.stat !== stat || s.season[stat] < t.goal) continue;
+    if (s.season.earned.includes(t.id) || s.titles.includes(seasonTitleId(t.id, s.season.id))) continue;
+    s.season.earned.push(t.id);
+    ev.push({ type: "seasonal_earned", id: t.id });
+  }
+}
+export type ClaimResult = "claimed" | "already" | "full" | "ended" | "unknown" | "signin";
+// Apply the server's answer to a claim. Returns what to tell the player.
+export function applySeasonClaim(s: GameState, base: string, result: ClaimResult, remaining: number | null): string {
+  const t = SEASONAL_TITLES.find((x) => x.id === base);
+  const name = t?.name ?? base;
+  const drop = () => { s.season.earned = s.season.earned.filter((x) => x !== base); };
+  if (result === "claimed" || result === "already") {
+    const id = seasonTitleId(base, s.season.id);
+    if (!s.titles.includes(id)) s.titles.push(id);
+    drop();
+    return result === "claimed" ? `Claimed ${name}! ${remaining ?? 0} chances left for other players this season.` : `${name} is already yours.`;
+  }
+  if (result === "full") { drop(); return `Sorry, ${name} is fully claimed this season.`; }
+  if (result === "ended" || result === "unknown") { drop(); return `${name} can't be claimed any more: the season ended.`; }
+  return "Sign in to claim seasonal titles.";
 }

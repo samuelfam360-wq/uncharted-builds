@@ -1,14 +1,15 @@
 "use client";
 // Slice 16: online save panel. The game keeps working offline; this only adds an online copy once signed in.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { cloud, compareSaves, fetchCloudSave, needsPush, pushCloudSave, saveSummary, sendSignInLink, signOut, type CloudSave } from "@/game/cloud";
+import { claimSeasonalTitle, fetchSeasonCounts, chancesLeft, cloud, compareSaves, fetchCloudSave, needsPush, pushCloudSave, saveSummary, sendSignInLink, signOut, type CloudSave } from "@/game/cloud";
 import { localSavedAt, logAction, migrate, saveJson, saveState } from "@/game/save";
-import type { GameState } from "@/game/engine";
+import { applySeasonClaim, rollSeason, type GameState } from "@/game/engine";
+import { SEASONAL_TITLES } from "@/game/content";
 
-type Props = { getState: () => GameState | null; replaceState: (s: GameState) => void };
+type Props = { getState: () => GameState | null; replaceState: (s: GameState) => void; commit: () => void };
 const PUSH_EVERY_MS = 20000;
 
-export default function CloudBar({ getState, replaceState }: Props) {
+export default function CloudBar({ getState, replaceState, commit }: Props) {
   const [user, setUser] = useState<{ id: string; email: string } | null>(null);
   const [email, setEmail] = useState("");
   const [msg, setMsg] = useState("");
@@ -16,6 +17,8 @@ export default function CloudBar({ getState, replaceState }: Props) {
   const [ready, setReady] = useState(false); // true once local and online saves agree on which one to keep
   const [lastUpload, setLastUpload] = useState<number | null>(null);
   const lastPushed = useRef<string | null>(null);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [claiming, setClaiming] = useState(false);
 
   const push = useCallback(async (force = false) => {
     const s = getState();
@@ -66,6 +69,32 @@ export default function CloudBar({ getState, replaceState }: Props) {
 
   useEffect(() => { if (ready) push(); }, [ready, push]);
 
+  // Seasonal titles: chances left this season.
+  const s0 = getState();
+  const earnedKey = s0?.season?.earned.join(",") ?? "";
+  useEffect(() => {
+    const st = getState();
+    if (!user || !ready || !st) return;
+    rollSeason(st);
+    fetchSeasonCounts(st.season.id).then(setCounts).catch(() => undefined);
+  }, [user, ready, getState, earnedKey]);
+
+  const claim = useCallback(async (title: string) => {
+    const st = getState();
+    if (!st || claiming) return;
+    setClaiming(true);
+    rollSeason(st);
+    try {
+      const { result, remaining } = await claimSeasonalTitle(st.season.id, title);
+      setMsg(applySeasonClaim(st, title, result, remaining));
+      logAction("seasonal_claim", { title, result });
+      commit(); push(true);
+      fetchSeasonCounts(st.season.id).then(setCounts).catch(() => undefined);
+    } catch {
+      setMsg("Could not reach the server to claim. Your title stays ready to claim; try again in a moment.");
+    } finally { setClaiming(false); }
+  }, [getState, claiming, commit, push]);
+
   useEffect(() => {
     if (!ready) return;
     const t = setInterval(() => { push(); }, PUSH_EVERY_MS);
@@ -98,13 +127,26 @@ export default function CloudBar({ getState, replaceState }: Props) {
   }
 
   if (user) {
+    const earned = s?.season?.earned ?? [];
     return (
-      <div className={`${box} flex flex-wrap items-center justify-between gap-2`}>
-        <span>Online save on for {user.email}.{lastUpload ? ` Last upload ${new Date(lastUpload).toLocaleTimeString()}.` : ""} {msg}</span>
-        <span className="flex gap-2">
-          <button className={btn} onClick={() => push(true)}>Save online now</button>
-          <button className={btn} onClick={async () => { await push(true); await signOut(); setMsg(""); }}>Sign out</button>
-        </span>
+      <div className={box}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span>Online save on for {user.email}.{lastUpload ? ` Last upload ${new Date(lastUpload).toLocaleTimeString()}.` : ""} {msg}</span>
+          <span className="flex gap-2">
+            <button className={btn} onClick={() => push(true)}>Save online now</button>
+            <button className={btn} onClick={async () => { await push(true); await signOut(); setMsg(""); }}>Sign out</button>
+          </span>
+        </div>
+        {ready && earned.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <b>Seasonal titles to claim:</b>
+            {earned.map((id) => {
+              const t = SEASONAL_TITLES.find((x) => x.id === id);
+              const left = chancesLeft(counts, id);
+              return <button key={id} disabled={claiming} className={`${btn} bg-gold text-ink disabled:opacity-50`} onClick={() => claim(id)}>Claim {t?.name ?? id} ({left > 0 ? `${left} chances left` : "fully claimed"})</button>;
+            })}
+          </div>
+        )}
       </div>
     );
   }
@@ -112,6 +154,7 @@ export default function CloudBar({ getState, replaceState }: Props) {
   return (
     <div className={box}>
       <b>Online save</b> <span className="text-muted">(optional; the game always saves on this device)</span>
+      {(s?.season?.earned.length ?? 0) > 0 && <p className="mt-1">You have {s!.season.earned.length} seasonal title{s!.season.earned.length === 1 ? "" : "s"} ready. Sign in to claim {s!.season.earned.length === 1 ? "it" : "them"} online, while chances last.</p>}
       <form className="mt-1 flex flex-wrap gap-2" onSubmit={async (e) => {
         e.preventDefault();
         if (!email.includes("@")) { setMsg("Type your email first."); return; }

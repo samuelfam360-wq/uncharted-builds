@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { heartsOf, traitSlots, knownTraits, activeTraits, learnTrait, toggleTrait, canBreed, breedPets, petName, petMult, tryTame, setPetOut, activePet, petDamage, tameHint, spawnMonsters, availableRankQuests, activeRankQuest, skillPower, weaponDamage, loseLevelRoll, setRandom, rankQuestKills, enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
+import { setClock, seasonIdAt, applySeasonClaim, heartsOf, traitSlots, knownTraits, activeTraits, learnTrait, toggleTrait, canBreed, breedPets, petName, petMult, tryTame, setPetOut, activePet, petDamage, tameHint, spawnMonsters, availableRankQuests, activeRankQuest, skillPower, weaponDamage, loseLevelRoll, setRandom, rankQuestKills, enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
 import { migrate } from "./save";
 import { JUNK_WEAPONS, MASTERY_TITLE_LEVEL, masteryXpNeeded } from "./content";
 import { FTILE, GROUND_TOP, MH, PH } from "./field";
@@ -684,5 +684,40 @@ describe("engine", () => {
     expect(knownTraits(baby).sort()).toEqual(["pack-snack", "sharp-teeth"]);
     expect(baby.cap).toBe(10); // the higher parent's cap (mushroom 2 x 5)
     expect(migrate(JSON.parse(JSON.stringify(s))).pets[3].parents).toEqual(["slime", "mushroom"]);
+  });
+  it("slice 20: seasonal titles are earned offline, claimed online, and a new season starts fresh", () => {
+    expect(seasonIdAt(Date.UTC(2026, 11, 11))).toBe("2026-S4");
+    expect(seasonIdAt(Date.UTC(2027, 0, 1))).toBe("2027-S1");
+    expect(seasonIdAt(Date.UTC(2027, 3, 1))).toBe("2027-S2");
+    setClock(() => Date.UTC(2026, 11, 11));
+    const s = newState();
+    expect(s.season.id).toBe("2026-S4");
+    enterField(s);
+    const kill = () => { s.monsters = [{ x: s.player.x + 400, y: s.player.y, hp: 0, maxHp: 1, hitCd: 9, kind: "normal", species: "slime" }]; return step(s, { dx: 0, dy: 0, attack: false }, 0.016); };
+    for (let i = 0; i < 99; i++) kill();
+    expect(s.season.earned).toEqual([]);
+    expect(kill().some((e) => e.type === "seasonal_earned")).toBe(true);
+    expect(s.season.earned).toEqual(["season-slayer"]);
+    kill();
+    expect(s.season.earned).toEqual(["season-slayer"]); // earned once
+    // the server says it is full: the player is told, and it is no longer waiting
+    const full = JSON.parse(JSON.stringify(s));
+    expect(applySeasonClaim(full, "season-slayer", "full", 0)).toMatch(/fully claimed/);
+    expect(full.season.earned).toEqual([]);
+    // claimed: it becomes a title for this season
+    expect(applySeasonClaim(s, "season-slayer", "claimed", 999)).toMatch(/999 chances left/);
+    expect(s.titles).toContain("season-slayer@2026-S4");
+    expect(titleName("season-slayer@2026-S4")).toBe("Seasonal Slayer (2026 season 4)");
+    kill();
+    expect(s.season.earned).toEqual([]); // already claimed this season
+    // a save carried into the next season starts its counters again; unclaimed titles from last season are gone
+    s.season.earned = ["season-tamer"];
+    setClock(() => Date.UTC(2027, 0, 2));
+    const next = migrate(JSON.parse(JSON.stringify(s)));
+    expect(next.season).toEqual({ id: "2027-S1", kills: 0, tames: 0, quests: 0, earned: [] });
+    expect(next.titles).toContain("season-slayer@2026-S4"); // claimed titles stay
+    const old = JSON.parse(JSON.stringify(newState())); delete old.season;
+    expect(migrate(old).season.id).toBe("2027-S1");
+    setClock(Date.now);
   });
 });
