@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { spawnBoss, bribe, bribePrice, canBribe, workShift, profPay, profWait, rentDue, collectRent, buyProperty, sellProperty, combinedSkillName, setClock, seasonIdAt, applySeasonClaim, heartsOf, traitSlots, knownTraits, activeTraits, learnTrait, toggleTrait, canBreed, breedPets, petName, petMult, tryTame, setPetOut, activePet, petDamage, tameHint, spawnMonsters, availableRankQuests, activeRankQuest, skillPower, weaponDamage, loseLevelRoll, setRandom, rankQuestKills, enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
+import { unstickPlayer, spawnBoss, bribe, bribePrice, canBribe, workShift, profPay, profWait, rentDue, collectRent, buyProperty, sellProperty, combinedSkillName, setClock, seasonIdAt, applySeasonClaim, heartsOf, traitSlots, knownTraits, activeTraits, learnTrait, toggleTrait, canBreed, breedPets, petName, petMult, tryTame, setPetOut, activePet, petDamage, tameHint, spawnMonsters, availableRankQuests, activeRankQuest, skillPower, weaponDamage, loseLevelRoll, setRandom, rankQuestKills, enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
 import { migrate } from "./save";
 import { JUNK_WEAPONS, MASTERY_TITLE_LEVEL, masteryXpNeeded, MASTERIES, SKILLS, ALLIES, MERGES, mergeTitleName, SEASONAL_TITLES } from "./content";
 import { FTILE, GROUND_TOP, MH, PH } from "./field";
@@ -873,5 +873,28 @@ describe("slice 24: bosses and boss eggs", () => {
     expect(step(s, { dx: 0, dy: 0, attack: false }, 0.01).some((e) => e.type === "egg_found")).toBe(false);
     const old = JSON.parse(JSON.stringify(newState())); delete old.eggs; delete old.eggsGot;
     expect(migrate(old).eggs).toEqual([]);
+  });
+});
+
+describe("slice 27: hero never stuck in the floor", () => {
+  it("puts a hero loaded inside the cave floor back on the ground, and they can walk", () => {
+    const s = newState(); s.zone = 1; enterField(s);
+    s.player.x = 10 * FTILE; s.player.y = GROUND_TOP + 20; // inside the solid floor rows
+    const loaded = migrate(JSON.parse(JSON.stringify(s)));
+    expect(loaded.mode).toBe("field");
+    expect(loaded.player.y).toBe(GROUND_TOP - PH);
+    const x0 = loaded.player.x;
+    for (let i = 0; i < 20; i++) step(loaded, { dx: 1, dy: 0, attack: false, jump: false }, 0.05);
+    expect(loaded.player.x).toBeGreaterThan(x0 + 50);
+    expect(loaded.player.y).toBe(GROUND_TOP - PH);
+  });
+  it("fixes a broken position during play and leaves a normal one alone", () => {
+    const s = newState(); s.zone = 1; enterField(s);
+    expect(unstickPlayer(s)).toBe(false);
+    s.player.y = Number.NaN;
+    step(s, { dx: 0, dy: 0, attack: false, jump: false }, 0.05);
+    expect(s.player.y).toBe(GROUND_TOP - PH);
+    s.mode = "hall"; s.player.y = 9999;
+    expect(unstickPlayer(s)).toBe(false);
   });
 });

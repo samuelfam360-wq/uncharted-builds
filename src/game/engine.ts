@@ -1,4 +1,4 @@
-import { FIELD_PX_W, FIELD_START, FIELD_SPEED, FTILE, GRAVITY, GROUND_TOP, JUMP_V, MAX_FALL, MH, MW, PH, PW, SPAWN_COLS, SPECIAL_COL, isFloor, tileAtPx } from "./field";
+import { FIELD_H, FIELD_PX_W, FIELD_START, FIELD_SPEED, FTILE, GRAVITY, GROUND_TOP, JUMP_V, MAX_FALL, MH, MW, PH, PW, SPAWN_COLS, SPECIAL_COL, isFloor, tileAtPx } from "./field";
 import { BOSSES, BOSS_SUMMON_KILLS, BOSS_STOMP_SECONDS, BOSS_STOMP_RANGE, BOSS_SCALE, BOSS_EGG_SECONDS, EGG_HATCH_SECONDS, EGG_TAMING_LEVEL, BRIBE_CAUGHT_CHANCE, BRIBE_DISCOUNT, BOUGHT_TITLE_COINS, bribeCost, PROFESSIONS, PROF_CAP, profXpNeeded, PROF_BONUS_PER_LEVEL, MERCHANT_ROLL, COOK_HEAL, PROPERTIES, RENT_CAP_HOURS, FLIP_PROFIT, type ProfessionId, SEASON_MONTHS, SEASONAL_TITLES, type SeasonStat, BOND_HEARTS, BOND_PER_HEART, BOND_GAIN, TRAIT_COST, TRAIT_SLOT_HEARTS, BREED_LEVEL, BREED_TAMING_LEVEL, PET_TRAITS, LEARNABLE_TRAITS, SPECIES_TRAIT, TAME_HP_SHARE, TAME_REACH, PET_LEVEL_CAP, PET_ATTACK_SECONDS, PET_POINTS, PET_CAP_MULT, PET_RANGE, PET_LIMIT, petExpNeeded, TAME_CONDITIONS, RANK_QUESTS, SPECIES, ZONE_SPECIES, SKILL_TIER_DAMAGE, SKILL_TIER_RANGE, HIDDEN_TITLES, SLIME_MERCY_DEATHS, SLIME_MERCY_MISS, LAST_BREATH_DAMAGE, JUNK_CONNOISSEUR_DAMAGE, LEVEL_LOSS_CHANCE, ACCOUNTANT_MULT, BOARD_MANAGER_COINS, COOK_MAX_HP, FRONT_DESK_KILL_CUT, PET_KEEPER_COINS, ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
 
 export const TILE = 32;
@@ -589,8 +589,23 @@ export function leaveField(s: GameState) {
 }
 const floorUnder = (zone: number, x: number, y: number) => isFloor(tileAtPx(zone, x - PW + 1, y)) || isFloor(tileAtPx(zone, x + PW - 1, y));
 
+/** Slice 27: a hero inside solid ground, below the floor, off the map or with a broken position is put back on the ground.
+ * Old or odd saves could load the hero inside the floor rows, where they landed on the lower floor row and could not move. */
+export function unstickPlayer(s: GameState): boolean {
+  if (s.mode !== "field") return false;
+  const p = s.player, z = s.zone;
+  const solid = (x: number, y: number) => tileAtPx(z, x, y) === "#";
+  const bad = !Number.isFinite(p.x) || !Number.isFinite(p.y) || p.y + PH > GROUND_TOP + 0.5 || p.y < -FIELD_H * FTILE
+    || solid(p.x - PW + 1, p.y + PH - 1) || solid(p.x + PW - 1, p.y + PH - 1) || solid(p.x - PW + 1, p.y - PH) || solid(p.x + PW - 1, p.y - PH);
+  if (!bad) return false;
+  p.x = Number.isFinite(p.x) ? Math.max(PW + 2, Math.min(FIELD_PX_W - PW - 2, p.x)) : FIELD_START.x;
+  p.y = GROUND_TOP - PH; p.vy = 0; p.onGround = true;
+  return true;
+}
+
 function stepField(s: GameState, input: Input, dt: number, ev: GameEvent[]) {
   const p = s.player, z = s.zone;
+  unstickPlayer(s);
   const dx = Math.max(-1, Math.min(1, input.dx));
   if (Math.abs(dx) > 0.05) p.facing = { x: Math.sign(dx), y: 0 };
   else if (p.facing.x === 0) p.facing = { x: 1, y: 0 };
