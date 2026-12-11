@@ -1,5 +1,5 @@
 import { SKILLS, SKILL_UNLOCK_MASTERY } from "./content";
-import { initAllies, newMasteries, newState, type GameState } from "./engine";
+import { initAllies, newMasteries, newState, newStats, type GameState } from "./engine";
 
 const SAVE_KEY = "gm-save-v1";
 const LOG_KEY = "gm-log-v1";
@@ -45,6 +45,7 @@ export function migrate(raw: unknown): GameState {
   out.sealed = s.sealed ?? false;
   out.staff = s.staff ?? [];
   out.tips = s.tips ?? [];
+  out.stats = { ...newStats(), ...(s.stats ?? {}) };
   out.guildFunds = s.guildFunds ?? 0;
   out.won = s.won ?? false;
   out.allies = s.allies ?? [];

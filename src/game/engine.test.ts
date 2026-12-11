@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { loseLevelRoll, setRandom, rankQuestKills, enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
+import { weaponDamage, loseLevelRoll, setRandom, rankQuestKills, enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
 import { migrate } from "./save";
-import { MASTERY_TITLE_LEVEL, masteryXpNeeded } from "./content";
+import { JUNK_WEAPONS, MASTERY_TITLE_LEVEL, masteryXpNeeded } from "./content";
 import { FTILE, GROUND_TOP, MH, PH } from "./field";
 import { applyDeath, blocked, newState, nearbySpot, step, TILE } from "./engine";
 
@@ -447,5 +447,44 @@ describe("engine", () => {
     expect(ev.find((e) => e.type === "player_died")).toMatchObject({ levelLost: true });
     expect(s.player.level).toBe(2);
     setRandom(Math.random);
+  });
+
+  it("hidden titles: Slime Mercy after 20 slime defeats, Last Breath at 1 HP, Junk Connoisseur with all 10 junk weapons", () => {
+    const s = newState(); s.player.coins = 99; setRandom(() => 0.99);
+    for (let i = 0; i < 20; i++) {
+      s.player.hp = 1; s.player.invuln = 0;
+      s.monsters = [{ x: s.player.x + 5, y: s.player.y, hp: 6, hitCd: 0 }];
+      step(s, { dx: 0, dy: 0, attack: false }, 0.016);
+    }
+    expect(s.stats.slimeDeaths).toBe(20);
+    expect(s.titles).toContain("hidden-slime-mercy");
+    expect(titleName("hidden-slime-mercy")).toBe("Slime Mercy");
+    // Last Breath: a defeat while at 1 HP
+    s.weaponSlots[0] = "junk-sword"; s.player.hp = 1;
+    s.player.x = 12 * TILE; s.player.y = 4.5 * TILE; s.player.facing = { x: 1, y: 0 };
+    s.monsters = [{ x: 12 * TILE + 15, y: 4.5 * TILE, hp: 1, hitCd: 9 }];
+    step(s, { dx: 0, dy: 0, attack: true }, 0.016);
+    expect(s.titles).toContain("hidden-last-breath");
+    equipTitle(s, "hidden-last-breath"); s.player.hp = 1;
+    expect(weaponDamage(s, JUNK_WEAPONS[0])).toBe(JUNK_WEAPONS[0].damage + 2);
+    // Junk Connoisseur
+    s.stats.weaponsUsed = JUNK_WEAPONS.slice(1).map((w) => w.id);
+    s.player.cds = [0, 0, 0, 0]; s.player.hp = 5;
+    s.monsters = [{ x: 12 * TILE + 15, y: 4.5 * TILE, hp: 9, hitCd: 9 }];
+    step(s, { dx: 0, dy: 0, attack: true }, 0.016);
+    expect(s.titles).toContain("hidden-junk-connoisseur");
+    setRandom(Math.random);
+  });
+  it("Slime Mercy makes some slime hits miss while equipped; old saves get stats", () => {
+    const s = newState(); s.titles.push("hidden-slime-mercy"); equipTitle(s, "hidden-slime-mercy");
+    setRandom(() => 0.1);
+    const hp = s.player.hp;
+    s.monsters = [{ x: s.player.x + 5, y: s.player.y, hp: 6, hitCd: 0 }];
+    step(s, { dx: 0, dy: 0, attack: false }, 0.016);
+    expect(s.player.hp).toBe(hp);
+    setRandom(Math.random);
+    const raw = JSON.parse(JSON.stringify(newState())) as Record<string, unknown>;
+    delete raw.stats;
+    expect(migrate(raw).stats.slimeDeaths).toBe(0);
   });
 });

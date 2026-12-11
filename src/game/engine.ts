@@ -1,5 +1,5 @@
 import { FIELD_PX_W, FIELD_START, FIELD_SPEED, FTILE, GRAVITY, GROUND_TOP, JUMP_V, MAX_FALL, MH, MW, PH, PW, SPAWN_COLS, SPECIAL_COL, isFloor, tileAtPx } from "./field";
-import { LEVEL_LOSS_CHANCE, ACCOUNTANT_MULT, BOARD_MANAGER_COINS, COOK_MAX_HP, FRONT_DESK_KILL_CUT, PET_KEEPER_COINS, ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, RANK_QUEST, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SKILL_UNLOCK_MASTERY, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
+import { HIDDEN_TITLES, SLIME_MERCY_DEATHS, SLIME_MERCY_MISS, LAST_BREATH_DAMAGE, JUNK_CONNOISSEUR_DAMAGE, LEVEL_LOSS_CHANCE, ACCOUNTANT_MULT, BOARD_MANAGER_COINS, COOK_MAX_HP, FRONT_DESK_KILL_CUT, PET_KEEPER_COINS, ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, RANK_QUEST, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SKILL_UNLOCK_MASTERY, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
 
 export const TILE = 32;
 export const MAP_W = 20;
@@ -39,7 +39,7 @@ export const SPOT_LABEL: Record<Spot, string> = {
 };
 
 export type MonsterKind = "normal" | "special" | "exam";
-export type Monster = { x: number; y: number; hp: number; maxHp?: number; kind?: MonsterKind; hitCd: number; dir?: number };
+export type Monster = { x: number; y: number; hp: number; maxHp?: number; kind?: MonsterKind; hitCd: number; dir?: number; species?: string };
 export type ActiveQuest = { type: "rank"; kills: number } | { type: "special" } | { type: "exam" };
 export type RankProgress = { quests: number; special: boolean; exam: boolean };
 export type Player = {
@@ -51,6 +51,9 @@ export type Player = {
 export type Mastery = { level: number; xp: number };
 export type Combined = { id: string; name: string; parts: [string, string] };
 export type Flags = { registered: boolean; tested: boolean; questTaken: boolean; questDone: boolean };
+// Counters for hidden titles (and later the play reports).
+export type Stats = { slimeDeaths: number; weaponsUsed: string[]; lastHitBy: string | null };
+export const newStats = (): Stats => ({ slimeDeaths: 0, weaponsUsed: [], lastHitBy: null });
 export type GameState = {
   version: 2;
   name: string;
@@ -74,6 +77,7 @@ export type GameState = {
   allies: { id: string; rank: number }[];
   won: boolean;
   tips: string[];
+  stats: Stats;
   zone: number;
   mode: Mode;
   player: Player;
@@ -128,6 +132,7 @@ export function newState(name = "Adventurer"): GameState {
     allies: [],
     won: false,
     tips: [],
+    stats: newStats(),
     zone: 0,
     mode: "hall",
     player: { x: START.x, y: START.y, hp: 10, maxHp: 10, coins: 0, exp: 0, level: 1, facing: { x: 0, y: 1 }, cds: [0, 0, 0, 0], atkFlash: 0, flashRange: 0, invuln: 0 },
@@ -316,6 +321,8 @@ export function doMerge(s: GameState, mergeId: string): GameEvent[] {
   return [{ type: "title_earned", id: mergeTitleId(m.id) }];
 }
 export function titleName(id: string): string {
+  const h = HIDDEN_TITLES.find((t) => t.id === id);
+  if (h) return h.name;
   if (id.startsWith("merge-")) { const m = MERGES.find((x) => mergeTitleId(x.id) === id); return m ? mergeTitleName(m) : id; }
   return BASIC_TITLES.find((t) => t.id === id)?.name ?? id;
 }
@@ -337,6 +344,35 @@ export function applyDeath(s: GameState): "coin" | "exp" | "nothing" {
   s.zone = 0; s.mode = "hall"; s.monsters = [];
   p0.vy = 0;
   return lost;
+}
+
+// Weapon damage with hidden-title perks (equipped title only).
+export function weaponDamage(s: GameState, w: Weapon): number {
+  let d = w.damage;
+  if (s.equippedTitle === "hidden-junk-connoisseur" && w.id.startsWith("junk-")) d += JUNK_CONNOISSEUR_DAMAGE;
+  if (s.equippedTitle === "hidden-last-breath" && s.player.hp === 1) d += LAST_BREATH_DAMAGE;
+  return d;
+}
+function hitMonster(s: GameState, m: Monster, w: Weapon, ev: GameEvent[]) {
+  m.hp -= weaponDamage(s, w);
+  gainMastery(s, w.mastery, 1, ev);
+  if (!s.stats.weaponsUsed.includes(w.id)) { s.stats.weaponsUsed.push(w.id); checkHidden(s, ev); }
+}
+function monsterHitsPlayer(s: GameState, m: Monster, ev: GameEvent[]) {
+  const p = s.player;
+  m.hitCd = 0.8; p.invuln = 0.6;
+  const species = m.species ?? "slime";
+  if (species === "slime" && s.equippedTitle === "hidden-slime-mercy" && rand() < SLIME_MERCY_MISS) return;
+  const dmg = m.kind === "exam" ? EXAM_DAMAGE : MONSTER.damage;
+  p.hp -= dmg; s.stats.lastHitBy = species;
+  ev.push({ type: "player_hit", amount: dmg });
+}
+// Hidden titles: earned once, then shown by name instead of ???.
+export function checkHidden(s: GameState, ev: GameEvent[], killedAtOneHp = false) {
+  const earn = (id: string) => { if (!s.titles.includes(id)) { s.titles.push(id); ev.push({ type: "title_earned", id }); } };
+  if (s.stats.slimeDeaths >= SLIME_MERCY_DEATHS) earn("hidden-slime-mercy");
+  if (killedAtOneHp) earn("hidden-last-breath");
+  if (JUNK_WEAPONS.every((w) => s.stats.weaponsUsed.includes(w.id))) earn("hidden-junk-connoisseur");
 }
 
 // Random source (tests can swap it).
@@ -380,7 +416,7 @@ export function step(s: GameState, input: Input, dt: number): GameEvent[] {
         const to = { x: m.x - p.x, y: m.y - p.y };
         const d = Math.hypot(to.x, to.y);
         const facing = (to.x * f.x + to.y * f.y) / (fl * (d || 1)) > 0.2;
-        if (d <= w.range + 10 && (facing || d < 14)) { m.hp -= w.damage; gainMastery(s, w.mastery, 1, ev); }
+        if (d <= w.range + 10 && (facing || d < 14)) hitMonster(s, m, w, ev);
       }
     }
   }
@@ -393,11 +429,7 @@ export function step(s: GameState, input: Input, dt: number): GameEvent[] {
       if (!blocked(mx, m.y, s.zone)) m.x = mx;
       if (!blocked(m.x, my, s.zone)) m.y = my;
     }
-    if (m.hp > 0 && d < 20 && m.hitCd === 0 && p.invuln === 0) {
-      const dmg = m.kind === "exam" ? EXAM_DAMAGE : MONSTER.damage;
-      m.hitCd = 0.8; p.invuln = 0.6; p.hp -= dmg;
-      ev.push({ type: "player_hit", amount: dmg });
-    }
+    if (m.hp > 0 && d < 20 && m.hitCd === 0 && p.invuln === 0) monsterHitsPlayer(s, m, ev);
   }
 
   if (tileAt(p.x, p.y) === "E") { enterField(s, ev); return ev; }
@@ -410,6 +442,7 @@ function settle(s: GameState, ev: GameEvent[]) {
   const p = s.player;
   const dead = s.monsters.filter((m) => m.hp <= 0);
   if (dead.length) {
+    if (p.hp === 1) checkHidden(s, ev, true);
     s.monsters = s.monsters.filter((m) => m.hp > 0);
     for (const dm of dead) {
       const zm = 1 + s.zone; // placeholder: deeper zones pay more
@@ -426,6 +459,8 @@ function settle(s: GameState, ev: GameEvent[]) {
   }
 
   if (p.hp <= 0) {
+    if ((s.stats.lastHitBy ?? "slime") === "slime") { s.stats.slimeDeaths += 1; checkHidden(s, ev); }
+    ev.push(...addTip(s, "hidden"));
     const lost = applyDeath(s);
     const levelLost = loseLevelRoll(s);
     ev.push({ type: "player_died", lost, ...(levelLost ? { levelLost } : {}) });
@@ -483,7 +518,7 @@ function stepField(s: GameState, input: Input, dt: number, ev: GameEvent[]) {
       p.cds[slot] = w.cooldown; p.atkFlash = 0.12; p.flashRange = w.range;
       for (const m of s.monsters) {
         const ahead = (m.x - p.x) * p.facing.x;
-        if (ahead >= -12 && ahead <= w.range + MW && Math.abs(m.y - p.y) < 26) { m.hp -= w.damage; gainMastery(s, w.mastery, 1, ev); }
+        if (ahead >= -12 && ahead <= w.range + MW && Math.abs(m.y - p.y) < 26) hitMonster(s, m, w, ev);
       }
     }
   }
@@ -503,11 +538,7 @@ function stepField(s: GameState, input: Input, dt: number, ev: GameEvent[]) {
       const wall = tileAtPx(z, edge, m.y) === "#";
       if (groundAhead && !wall) m.x = mx; else if (!chase) m.dir = -m.dir;
     }
-    if (m.hitCd === 0 && p.invuln === 0 && Math.abs(dxp) < PW + MW - 2 && Math.abs(dyp) < PH + MH - 4) {
-      const dmg = m.kind === "exam" ? EXAM_DAMAGE : MONSTER.damage;
-      m.hitCd = 0.8; p.invuln = 0.6; p.hp -= dmg;
-      ev.push({ type: "player_hit", amount: dmg });
-    }
+    if (m.hitCd === 0 && p.invuln === 0 && Math.abs(dxp) < PW + MW - 2 && Math.abs(dyp) < PH + MH - 4) monsterHitsPlayer(s, m, ev);
   }
   settle(s, ev);
 }

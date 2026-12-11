@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, RANK_QUEST, SEAL_TEXT, SEALED_DOOR_TEXT, HOLOGRAM_INTRO, PREVIEW_MORE, TIPS, ALLIES, allyRankCost, WIN_TEXT, RANK_NAMES, STAFF, STAFF_EFFECTS, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
+import { APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, RANK_QUEST, SEAL_TEXT, SEALED_DOOR_TEXT, HOLOGRAM_INTRO, PREVIEW_MORE, TIPS, ALLIES, allyRankCost, WIN_TEXT, RANK_NAMES, HIDDEN_TITLES, STAFF, STAFF_EFFECTS, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
 import {
   GRIDS, MAP_H, MAP_W, SPOT_LABEL, TILE, addTip, allyRankUp, canAllyRankUp, canEnterZone, canFreeMaster, freeMaster, winChecks, canHire, cancelQuest, mergePreview, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, rankQuestKills, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
   type GameEvent, type GameState, type Spot,
@@ -265,7 +265,8 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }:
             {titleName(id)}{s.equippedTitle === id ? " [equipped, tap to unequip]" : ""}
           </button>
         ))}
-        <p className="mt-2 text-muted">Hidden titles will show as ??? later.</p>
+        {s.equippedTitle?.startsWith("hidden-") && <p className="mt-2">Perk: {HIDDEN_TITLES.find((h) => h.id === s.equippedTitle)?.perk} [DRAFT]</p>}
+        <p className="mt-2 text-muted">Hidden titles: {HIDDEN_TITLES.filter((h) => s.titles.includes(h.id)).length}/{HIDDEN_TITLES.length} found. The rest are ???.</p>
         {closeBtn}
       </div>
     );
@@ -357,7 +358,7 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }:
           );
         })}
         <p className="mt-3"><b>Hidden titles</b></p>
-        <div className="mt-1 rounded bg-panel-2 px-2 py-1">???</div>
+        {HIDDEN_TITLES.map((h) => <div key={h.id} className="mt-1 rounded bg-panel-2 px-2 py-1">{s.titles.includes(h.id) ? `${h.name}: ${h.perk}` : "???"}</div>)}
         <p className="mt-3"><b>Free the Guild Master</b> <span className="text-muted">(draft requirements)</span></p>
         {s.won ? <p className="mt-1">{WIN_TEXT}</p> : (
           <>
