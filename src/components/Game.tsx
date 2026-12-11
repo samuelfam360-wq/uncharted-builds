@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BRIBE_CLERK, BRIBE_CAUGHT_CHANCE, PROFESSIONS, PROF_CAP, profXpNeeded, PROPERTIES, RENT_CAP_HOURS, SEASONAL_TITLES, SEASON_CAP, BOND_HEARTS, TRAIT_COST, BREED_LEVEL, PET_TRAITS, LEARNABLE_TRAITS, PET_LEVEL_CAP, PET_LIMIT, petExpNeeded, APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, SEAL_TEXT, SEALED_DOOR_TEXT, HOLOGRAM_INTRO, PREVIEW_MORE, TIPS, ALLIES, allyRankCost, WIN_TEXT, RANK_NAMES, HIDDEN_TITLES, STAFF, STAFF_EFFECTS, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
 import {
-  GRIDS, enterField, bribe, bribePrice, canBribe, workShift, profPay, profWait, rentDue, collectRent, buyProperty, sellProperty, flipPrice, seasonLabel, seasonTitleId, rollSeason, petName, heartsOf, traitSlots, knownTraits, activeTraits, learnTrait, toggleTrait, canBreed, breedPets, petBiteSeconds, tryTame, setPetOut, activePet, petDamage, tameHint, hasTamerWeapon, speciesById, MAP_H, MAP_W, SPOT_LABEL, TILE, addTip, allyRankUp, canAllyRankUp, canEnterZone, canFreeMaster, freeMaster, winChecks, canHire, cancelQuest, mergePreview, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, rankQuestKills, activeRankQuest, availableRankQuests, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
+  GRIDS, bribe, bribePrice, canBribe, workShift, profPay, profWait, rentDue, collectRent, buyProperty, sellProperty, flipPrice, seasonLabel, seasonTitleId, rollSeason, petName, heartsOf, traitSlots, knownTraits, activeTraits, learnTrait, toggleTrait, canBreed, breedPets, petBiteSeconds, tryTame, setPetOut, activePet, petDamage, tameHint, hasTamerWeapon, speciesById, MAP_H, MAP_W, SPOT_LABEL, TILE, addTip, allyRankUp, canAllyRankUp, canEnterZone, canFreeMaster, freeMaster, winChecks, canHire, cancelQuest, mergePreview, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, rankQuestKills, activeRankQuest, availableRankQuests, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
   type GameEvent, type GameState, type Spot,
 } from "@/game/engine";
 import { loadState, logAction, resetSave, saveState } from "@/game/save";
@@ -46,8 +46,6 @@ export default function Game() {
 
   useEffect(() => {
     stateRef.current = loadState();
-    const peek = new URLSearchParams(location.search).get("peek"); // TEMP: look check, removed before merge
-    if (peek) { const [z, m, pet] = peek.split(","); const ps = newState("Peek"); ps.backstoryId = "x"; ps.zone = Number(z); ps.weaponSlots[0] = `junk-${m}`; ps.player.hp = ps.player.maxHp = 999; if (pet) ps.pets.push({ id: "p", species: pet, level: 1, exp: 0, petPoints: 0, kills: 0, active: true }); enterField(ps); stateRef.current = ps; }
     logAction("session_start");
     setReady(true);
   }, []);
