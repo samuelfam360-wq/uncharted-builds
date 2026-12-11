@@ -333,7 +333,7 @@ function drawStalactites(ctx: Ctx, off: number, W: number) {
     for (const [sx, sh] of [[20, 50], [70, 30], [120, 64], [190, 40], [240, 56], [280, 26]]) {
       for (let i = 0; i < sh; i++) {
         const w = Math.max(1, Math.round((sh - i) / 5));
-        px(ctx, "#1a1438", x0 + sx - w, i, w * 2, 1);
+        px(ctx, "rgba(46,34,96,0.8)", x0 + sx - w, i, w * 2, 1);
       }
       if (x0 + sx > -20 && x0 + sx < W + 20) glow(ctx, x0 + sx, sh, 8, "140,240,255", 0.25);
     }
