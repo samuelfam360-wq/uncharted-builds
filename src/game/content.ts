@@ -157,6 +157,7 @@ export const SEALED_DOOR_TEXT = "The sealed door of the Guild Master. Something 
 // The merge preview shows only 2 examples per mastery, then "and more, you'll know when you reach it". Hidden titles show as ???.
 // All tip wording is a PLACEHOLDER.
 export const TIPS: Record<string, string> = {
+  hidden: "Not every title is on the board. Some come from failing in style?",
   trial: "A first step is just a first step... or is it?",
   rank: "Some monsters remember who beat them.",
   special: "Some opponents stand out for a reason?",
@@ -184,3 +185,18 @@ export const WIN_TEXT = "You break the seal. The Guild Master steps out, looks a
 // Decided: dying can also lose a level. The condition is not decided; this chance is Claude's DRAFT (PLACEHOLDER).
 // You never drop below level 1. Your EXP inside the level is kept (capped), and the +1 max HP from that level goes away.
 export const LEVEL_LOSS_CHANCE = 0.2;
+
+// ---- Slice 13 (hidden and joke titles) ----
+// Decided: hidden and joke titles unlock from odd actions, show as ??? until earned, and can grant a perk.
+// "Slime Mercy" (defeated by slimes 20 times) is Samuel's example. The other two titles, every perk and every number are Claude's DRAFT.
+// A hidden title's perk works while it is the equipped title (like any title bonus).
+export type HiddenTitle = { id: string; name: string; how: string; perk: string };
+export const HIDDEN_TITLES: HiddenTitle[] = [
+  { id: "hidden-slime-mercy", name: "Slime Mercy", how: "Be defeated by slimes 20 times", perk: "Slime hits miss 1 time in 4" },
+  { id: "hidden-last-breath", name: "Last Breath", how: "Defeat a monster while you have 1 HP", perk: "+2 attack damage while you have 1 HP" },
+  { id: "hidden-junk-connoisseur", name: "Junk Connoisseur", how: "Hit monsters with all 10 junk weapons", perk: "+1 damage with every junk weapon" },
+];
+export const SLIME_MERCY_DEATHS = 20;
+export const SLIME_MERCY_MISS = 0.25;
+export const LAST_BREATH_DAMAGE = 2;
+export const JUNK_CONNOISSEUR_DAMAGE = 1;
