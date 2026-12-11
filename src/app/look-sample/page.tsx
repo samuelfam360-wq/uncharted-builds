@@ -143,7 +143,7 @@ function drawRidge(ctx: Ctx, off: number) {
   // rolling dark hills with pine silhouettes; repeats every 320 px
   const base = 392;
   for (let k = -1; k < 4; k++) {
-    const x0 = k * 320 - (off % 320);
+    const x0 = Math.round(k * 320 - (off % 320));
     ctx.fillStyle = "#2c2a55";
     for (let x = 0; x < 320; x += 2) {
       const y = base - 18 - Math.round(Math.sin((x / 320) * Math.PI * 2) * 10 + Math.sin((x / 320) * Math.PI * 6) * 4);
