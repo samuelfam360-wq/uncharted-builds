@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { combinedSkillName, setClock, seasonIdAt, applySeasonClaim, heartsOf, traitSlots, knownTraits, activeTraits, learnTrait, toggleTrait, canBreed, breedPets, petName, petMult, tryTame, setPetOut, activePet, petDamage, tameHint, spawnMonsters, availableRankQuests, activeRankQuest, skillPower, weaponDamage, loseLevelRoll, setRandom, rankQuestKills, enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
+import { workShift, profPay, profWait, rentDue, collectRent, buyProperty, sellProperty, combinedSkillName, setClock, seasonIdAt, applySeasonClaim, heartsOf, traitSlots, knownTraits, activeTraits, learnTrait, toggleTrait, canBreed, breedPets, petName, petMult, tryTame, setPetOut, activePet, petDamage, tameHint, spawnMonsters, availableRankQuests, activeRankQuest, skillPower, weaponDamage, loseLevelRoll, setRandom, rankQuestKills, enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
 import { migrate } from "./save";
 import { JUNK_WEAPONS, MASTERY_TITLE_LEVEL, masteryXpNeeded, MASTERIES, SKILLS, ALLIES, MERGES, mergeTitleName, SEASONAL_TITLES } from "./content";
 import { FTILE, GROUND_TOP, MH, PH } from "./field";
@@ -755,5 +755,52 @@ describe("slice 21: names and full skill lists", () => {
     expect(mergeTitleName(MERGES.find((m) => m.id === "holy-strength")!)).toBe("Divine Brawler");
     expect(MERGES.find((m) => m.id === "sword-staff")!.note).toBe("spellblade"); // Samuel's description is kept
     expect(SEASONAL_TITLES.map((t) => t.id)).toEqual(["season-slayer", "season-tamer", "season-climber"]);
+  });
+});
+
+describe("slice 22: professions", () => {
+  it("a shift pays coins, rests in real time and levels the job", () => {
+    let now = 1_000_000; setClock(() => now);
+    const s = newState(); s.player.coins = 0;
+    const ev = workShift(s, "blacksmith");
+    expect(ev[0]).toMatchObject({ type: "prof_work", coins: 6 });
+    expect(s.player.coins).toBe(6);
+    expect(workShift(s, "blacksmith")).toHaveLength(0); // resting
+    expect(profWait(s, "blacksmith")).toBe(60);
+    now += 60_000;
+    for (let i = 0; i < 3; i++) { workShift(s, "blacksmith"); now += 60_000; }
+    expect(s.professions.blacksmith.level).toBe(2);
+    expect(profPay(s, "blacksmith")).toBe(7);
+    setClock(Date.now);
+  });
+  it("merchant haggling can double or halve, and the cook heals", () => {
+    let now = 5_000_000; setClock(() => now);
+    const s = newState();
+    setRandom(() => 0.1); expect(workShift(s, "merchant")[0]).toMatchObject({ coins: 8 });
+    now += 30_000; setRandom(() => 0.3); expect(workShift(s, "merchant")[0]).toMatchObject({ coins: 2 });
+    now += 30_000; setRandom(() => 0.9); expect(workShift(s, "merchant")[0]).toMatchObject({ coins: 4 });
+    s.player.hp = 2; workShift(s, "cook"); expect(s.player.hp).toBe(5);
+    setRandom(Math.random); setClock(Date.now);
+  });
+  it("homes pay rent up to a cap and can be flipped for a profit", () => {
+    let now = 9_000_000; setClock(() => now);
+    const s = newState(); s.player.coins = 30;
+    expect(buyProperty(s, "slimeproof-cottage")).toHaveLength(0); // too poor
+    expect(buyProperty(s, "leaky-shack")[0]).toMatchObject({ type: "property_bought" });
+    expect(s.player.coins).toBe(5);
+    expect(buyProperty(s, "leaky-shack")).toHaveLength(0); // own it already
+    now += 2 * 3_600_000;
+    expect(rentDue(s)).toBeGreaterThanOrEqual(12);
+    const before = s.player.coins; collectRent(s);
+    expect(s.player.coins - before).toBeGreaterThanOrEqual(12);
+    expect(rentDue(s)).toBe(0);
+    now += 48 * 3_600_000; // capped at 8 hours
+    expect(rentDue(s)).toBeLessThanOrEqual(Math.ceil(8 * 6 * 1.15 ** 2));
+    const sold = sellProperty(s, "leaky-shack")[0] as { coins: number };
+    expect(sold.coins).toBeGreaterThan(25);
+    expect(s.properties["leaky-shack"]).toBeUndefined();
+    const loaded = migrate(JSON.parse(JSON.stringify({ ...newState(), professions: undefined, properties: undefined })));
+    expect(loaded.professions.cook.level).toBe(1); expect(loaded.properties).toEqual({});
+    setClock(Date.now);
   });
 });

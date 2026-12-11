@@ -330,3 +330,31 @@ export const SEASONAL_TITLES: SeasonalTitle[] = [
   { id: "season-tamer", name: "Beast Whisperer", how: "Tame 3 pets this season", stat: "tames", goal: 3 },
   { id: "season-climber", name: "Ladder Breaker", how: "Finish 5 rank quests this season", stat: "quests", goal: 5 },
 ];
+
+// ---- Slice 22 (professions) ----
+// Design doc 7.2: blacksmith, merchant, property seller and cook earn money without fighting.
+// How each one works, every name and every number below are Claude's DRAFT (Samuel said Claude may name the open pieces).
+// Shifts run on the real clock, so a cooldown keeps going while you fight or close the game.
+export type ProfessionId = "blacksmith" | "merchant" | "cook" | "property";
+export type Profession = { id: ProfessionId; name: string; shop: string; work: string; coins: number; seconds: number; text: string };
+export const PROFESSIONS: Profession[] = [
+  { id: "blacksmith", name: "Blacksmith", shop: "The Angry Anvil", work: "Hammer out a blade", coins: 6, seconds: 60, text: "Slow work, best pay." },
+  { id: "merchant", name: "Merchant", shop: "Totally Legit Goods", work: "Haggle at the stall", coins: 4, seconds: 30, text: "1 in 4 deals pays double, 1 in 10 pays half." },
+  { id: "cook", name: "Cook", shop: "The Burnt Ladle", work: "Cook a hearty stew", coins: 3, seconds: 45, text: "Sells the stew and you eat a bowl (heals 3 HP)." },
+  { id: "property", name: "Property Seller", shop: "Shady Acres Realty", work: "Show a house", coins: 2, seconds: 30, text: "Buy homes for rent, or flip them for a profit." },
+];
+export const PROF_CAP = 20;
+export const profXpNeeded = (level: number) => 3 * level;
+export const PROF_BONUS_PER_LEVEL = 0.15; // +15% pay (and rent, and flip profit) per profession level
+export const MERCHANT_ROLL = { double: 0.25, half: 0.1 };
+export const COOK_HEAL = 3;
+// Properties pay rent by the hour while you are away, up to RENT_CAP_HOURS. Selling pays the price back plus a flip profit.
+export type Property = { id: string; name: string; cost: number; rentPerHour: number };
+export const PROPERTIES: Property[] = [
+  { id: "leaky-shack", name: "Leaky Shack", cost: 25, rentPerHour: 6 },
+  { id: "slimeproof-cottage", name: "Slime-Proof Cottage", cost: 80, rentPerHour: 24 },
+  { id: "haunted-manor", name: "Haunted Manor (Discount)", cost: 200, rentPerHour: 70 },
+  { id: "dragon-penthouse", name: "Dragon's Penthouse", cost: 600, rentPerHour: 240 },
+];
+export const RENT_CAP_HOURS = 8;
+export const FLIP_PROFIT = 0.05; // per Property Seller level

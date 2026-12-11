@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SEASONAL_TITLES, SEASON_CAP, BOND_HEARTS, TRAIT_COST, BREED_LEVEL, PET_TRAITS, LEARNABLE_TRAITS, PET_LEVEL_CAP, PET_LIMIT, petExpNeeded, APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, SEAL_TEXT, SEALED_DOOR_TEXT, HOLOGRAM_INTRO, PREVIEW_MORE, TIPS, ALLIES, allyRankCost, WIN_TEXT, RANK_NAMES, HIDDEN_TITLES, STAFF, STAFF_EFFECTS, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
+import { PROFESSIONS, PROF_CAP, profXpNeeded, PROPERTIES, RENT_CAP_HOURS, SEASONAL_TITLES, SEASON_CAP, BOND_HEARTS, TRAIT_COST, BREED_LEVEL, PET_TRAITS, LEARNABLE_TRAITS, PET_LEVEL_CAP, PET_LIMIT, petExpNeeded, APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, SEAL_TEXT, SEALED_DOOR_TEXT, HOLOGRAM_INTRO, PREVIEW_MORE, TIPS, ALLIES, allyRankCost, WIN_TEXT, RANK_NAMES, HIDDEN_TITLES, STAFF, STAFF_EFFECTS, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
 import {
-  GRIDS, seasonLabel, seasonTitleId, rollSeason, petName, heartsOf, traitSlots, knownTraits, activeTraits, learnTrait, toggleTrait, canBreed, breedPets, petBiteSeconds, tryTame, setPetOut, activePet, petDamage, tameHint, hasTamerWeapon, speciesById, MAP_H, MAP_W, SPOT_LABEL, TILE, addTip, allyRankUp, canAllyRankUp, canEnterZone, canFreeMaster, freeMaster, winChecks, canHire, cancelQuest, mergePreview, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, rankQuestKills, activeRankQuest, availableRankQuests, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
+  GRIDS, workShift, profPay, profWait, rentDue, collectRent, buyProperty, sellProperty, flipPrice, seasonLabel, seasonTitleId, rollSeason, petName, heartsOf, traitSlots, knownTraits, activeTraits, learnTrait, toggleTrait, canBreed, breedPets, petBiteSeconds, tryTame, setPetOut, activePet, petDamage, tameHint, hasTamerWeapon, speciesById, MAP_H, MAP_W, SPOT_LABEL, TILE, addTip, allyRankUp, canAllyRankUp, canEnterZone, canFreeMaster, freeMaster, winChecks, canHire, cancelQuest, mergePreview, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, rankQuestKills, activeRankQuest, availableRankQuests, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
   type GameEvent, type GameState, type Spot,
 } from "@/game/engine";
 import { loadState, logAction, resetSave, saveState } from "@/game/save";
@@ -14,7 +14,7 @@ import { FIELDS, FIELD_PX_W, FIELD_H, FTILE, GROUND_TOP, fieldTile } from "@/gam
 
 const W = MAP_W * TILE, H = MAP_H * TILE;
 
-type Panel = null | { kind: Spot } | { kind: "msg"; text: string } | { kind: "masteries" } | { kind: "titles" } | { kind: "skills" } | { kind: "pets" };
+type Panel = null | { kind: Spot } | { kind: "msg"; text: string } | { kind: "masteries" } | { kind: "titles" } | { kind: "skills" } | { kind: "pets" } | { kind: "jobs" };
 
 export default function Game() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -156,6 +156,7 @@ export default function Game() {
           <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { logAction("open_masteries"); setPanel({ kind: "masteries" }); }}>Masteries</button>
           <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { logAction("open_titles"); setPanel({ kind: "titles" }); }}>Titles ({s.titles.length})</button>
           <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { logAction("open_skills"); setTestStep(0); setPanel({ kind: "skills" }); }}>Skills</button>
+          <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { logAction("open_jobs"); setPanel({ kind: "jobs" }); }}>Jobs</button>
           <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { logAction("open_pets"); setTestStep(0); setPanel({ kind: "pets" }); }}>Pets ({s.pets.length})</button>
         </span>
       </div>
@@ -223,6 +224,7 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }:
   const btn = "mt-2 block w-full rounded bg-panel-2 p-2 text-left hover:bg-line";
   const closeBtn = <button className="mt-3 rounded bg-line px-3 py-1" onClick={close}>Close</button>;
   const kind = panel.kind;
+  if (kind === "jobs") return <div className={box}><JobsPanel s={s} commit={commit} say={say} />{closeBtn}</div>;
   if (kind === "pets") {
     const out = activePet(s);
     const pick = st > 0 ? s.pets[st - 1] : null; // first parent picked for breeding
@@ -602,4 +604,51 @@ function draw(ctx: CanvasRenderingContext2D, s: GameState) {
     ctx.strokeStyle = "#ff6"; ctx.lineWidth = 3; ctx.beginPath();
     ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + p.facing.x * p.flashRange, p.y + p.facing.y * p.flashRange); ctx.stroke(); ctx.lineWidth = 1;
   }
+}
+
+// Slice 22: professions. Everything here is a DRAFT (names, pay, cooldowns, homes).
+function JobsPanel({ s, commit, say }: { s: GameState; commit: () => void; say: (t: string) => void }) {
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, []);
+  const run = (events: GameEvent[]) => {
+    for (const e of events) {
+      logAction(e.type, { ...e });
+      const job = (id: string) => PROFESSIONS.find((p) => p.id === id)?.name;
+      if (e.type === "prof_work") say(`+${e.coins} coins from your ${job(e.id)} shift. ${e.note}`.trim());
+      if (e.type === "prof_level_up") say(`${job(e.id)} level ${e.level}`);
+      if (e.type === "rent_collected") say(`Collected ${e.coins} coins of rent`);
+      if (e.type === "property_bought") say(`You bought the ${PROPERTIES.find((p) => p.id === e.id)?.name}`);
+      if (e.type === "property_sold") say(`Sold the ${PROPERTIES.find((p) => p.id === e.id)?.name} for ${e.coins} coins`);
+    }
+    if (events.length) commit();
+  };
+  const due = rentDue(s);
+  return (
+    <>
+      <b>Jobs</b> <span className="text-muted">(earn coins without fighting; each job has its own level up to {PROF_CAP} and pays more as it grows; shifts rest in real time [DRAFT])</span>
+      {PROFESSIONS.map((p) => {
+        const st = s.professions[p.id], wait = profWait(s, p.id);
+        return (
+          <div key={p.id} className="mt-2 rounded bg-panel-2 px-2 py-1">
+            <div className="flex justify-between"><span>{p.name} at {p.shop}</span><span>Lv {st.level}/{PROF_CAP} ({st.level >= PROF_CAP ? "max" : `${st.xp}/${profXpNeeded(st.level)}`})</span></div>
+            <div className="text-xs text-muted">{p.text}</div>
+            <button className="mt-1 rounded bg-line px-2 py-0.5 text-xs disabled:opacity-50" disabled={wait > 0} onClick={() => run(workShift(s, p.id))}>{p.work} (+{profPay(s, p.id)} coins){wait > 0 ? ` · ready in ${wait}s` : ""}</button>
+          </div>
+        );
+      })}
+      <p className="mt-3"><b>Shady Acres listings</b> <span className="text-muted">(homes pay rent by the hour, even offline, up to {RENT_CAP_HOURS} hours; sell for the price plus a Property Seller profit)</span></p>
+      <button className="mt-1 rounded bg-gold px-2 py-0.5 text-xs text-ink disabled:opacity-50" disabled={due <= 0} onClick={() => run(collectRent(s))}>Collect rent ({due} coins waiting)</button>
+      {PROPERTIES.map((pr) => {
+        const owned = !!s.properties[pr.id];
+        return (
+          <div key={pr.id} className="mt-1 flex items-center justify-between rounded bg-panel-2 px-2 py-1">
+            <span>{pr.name} <span className="text-xs text-muted">({pr.rentPerHour} coins an hour)</span></span>
+            {owned
+              ? <button className="rounded bg-line px-2 py-0.5 text-xs" onClick={() => run(sellProperty(s, pr.id))}>Sell ({flipPrice(s, pr.id)})</button>
+              : <button className="rounded bg-line px-2 py-0.5 text-xs disabled:opacity-50" disabled={s.player.coins < pr.cost} onClick={() => run(buyProperty(s, pr.id))}>Buy ({pr.cost})</button>}
+          </div>
+        );
+      })}
+    </>
+  );
 }
