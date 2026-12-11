@@ -9,6 +9,7 @@ import {
 import { loadState, logAction, resetSave, saveState } from "@/game/save";
 import { newState } from "@/game/engine";
 import CloudBar from "./CloudBar";
+import { ART_SCALE, artReady, drawFieldArt, drawHallArt, loadArt } from "./art";
 import { drawFieldBackdrop, drawFieldTile, drawGuildDoor, drawMonster, drawPlayer, drawTile } from "./sprites";
 import { FIELDS, FIELD_PX_W, FIELD_H, FTILE, GROUND_TOP, fieldTile } from "@/game/field";
 
@@ -61,6 +62,7 @@ export default function Game() {
     const canvas = canvasRef.current!;
     const ctx = canvas.getContext("2d")!;
     let raf = 0, last = performance.now(), respawnAt = 0;
+    loadArt();
     const down = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
       if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) e.preventDefault();
@@ -121,6 +123,8 @@ export default function Game() {
         const sp = s.mode === "hall" ? nearbySpot(s.player, s.zone, s.sealed) : null;
         if (sp !== promptRef.current) { promptRef.current = sp; setPrompt(sp); }
       }
+      ctx.setTransform(ART_SCALE, 0, 0, ART_SCALE, 0, 0);
+      ctx.imageSmoothingEnabled = false;
       draw(ctx, s);
       raf = requestAnimationFrame(loop);
     };
@@ -143,7 +147,7 @@ export default function Game() {
   };
 
   return (
-    <div className="mx-auto flex max-w-[680px] flex-col gap-2 p-2 text-text select-none">
+    <div className="game-ui mx-auto flex max-w-[680px] flex-col gap-2 p-2 text-text select-none">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-panel p-2 text-sm">
         <span>HP {s.player.hp}/{s.player.maxHp}</span>
         <span>Rank {RANKS[s.rank]} ({RANK_NAMES[s.rank]})</span>
@@ -172,10 +176,10 @@ export default function Game() {
         </div>
       )}
       <div className="relative">
-        <canvas ref={canvasRef} width={W} height={H} className="w-full rounded bg-black [image-rendering:pixelated]" />
+        <canvas ref={canvasRef} width={W * ART_SCALE} height={H * ART_SCALE} className="w-full rounded-md border-2 border-line bg-black shadow-[0_0_24px_rgba(140,90,255,0.25)] [image-rendering:pixelated]" />
         {toast && <div className="absolute left-2 right-2 top-2 rounded bg-black/70 p-2 text-sm">{toast}</div>}
         {prompt && !panel && (
-          <button onClick={interact} className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded bg-gold px-3 py-2 text-sm font-semibold text-ink">
+          <button onClick={interact} className="absolute bottom-[9%] left-1/2 -translate-x-1/2 rounded border-2 border-ink bg-gold px-3 py-2 text-sm font-semibold text-ink shadow-[0_3px_0_#0c0818]">
             E: {SPOT_LABEL[prompt]}
           </button>
         )}
@@ -592,8 +596,14 @@ function drawShots(ctx: CanvasRenderingContext2D, s: GameState) {
 }
 
 function draw(ctx: CanvasRenderingContext2D, s: GameState) {
-  if (s.mode === "field") { drawField(ctx, s); return; }
   const GRID = GRIDS[s.zone] ?? GRIDS[0];
+  if (artReady()) { // the pixel art from Samuel's Canva designs
+    const t = performance.now() / 1000;
+    if (s.mode === "field") drawFieldArt(ctx, s, Math.max(0, Math.min(FIELD_PX_W - W, s.player.x - W / 2)), W, H, t);
+    else drawHallArt(ctx, s, GRID, TILE, W, H, t, s.sealed ? 0.28 * (1 - guildProgress(s)) : 0);
+    return;
+  }
+  if (s.mode === "field") { drawField(ctx, s); return; }
   for (let r = 0; r < MAP_H; r++) for (let c = 0; c < MAP_W; c++) {
     drawTile(ctx, GRID[r][c], c, r, TILE, s.sealed);
   }
