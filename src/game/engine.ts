@@ -1040,7 +1040,7 @@ function seasonCount(s: GameState, stat: SeasonStat, ev: GameEvent[]) {
     ev.push({ type: "seasonal_earned", id: t.id });
   }
 }
-export type ClaimResult = "claimed" | "already" | "full" | "ended" | "unknown" | "signin";
+export type ClaimResult = "claimed" | "already" | "full" | "ended" | "unknown" | "signin" | "nosave" | "notyet" | "flagged";
 // Apply the server's answer to a claim. Returns what to tell the player.
 export function applySeasonClaim(s: GameState, base: string, result: ClaimResult, remaining: number | null): string {
   const t = SEASONAL_TITLES.find((x) => x.id === base);
@@ -1054,6 +1054,10 @@ export function applySeasonClaim(s: GameState, base: string, result: ClaimResult
   }
   if (result === "full") { drop(); return `Sorry, ${name} is fully claimed this season.`; }
   if (result === "ended" || result === "unknown") { drop(); return `${name} can't be claimed any more: the season ended.`; }
+  // slice 28: the server checks the online save for believable progress; the title stays ready to claim
+  if (result === "nosave") return `Your online save has not arrived yet, so ${name} can't be checked. Try again in a moment.`;
+  if (result === "notyet") return `The server doesn't see ${name}'s goal met in your online save yet (${t?.how ?? "keep playing"}). Keep playing and try again.`;
+  if (result === "flagged") return `The server can't accept ${name}: your progress this season grew faster than the game allows.`;
   return "Sign in to claim seasonal titles.";
 }
 
