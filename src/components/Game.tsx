@@ -87,7 +87,7 @@ export default function Game() {
         if (e.type === "tip_added") say("The hologram flickers: a new tip.");
         if (e.type === "zone_changed") say(stateRef.current?.mode === "field" ? `Entered ${ZONES[e.zone].name}. Walk left to go back to the guild.` : `Next field: ${ZONES[e.zone].name}`);
         if (e.type === "quest_done") say(`Quest done: ${TRIAL_QUEST.title}`);
-        if (e.type === "player_died") say(e.lost === "coin" ? "You died. Lost 1 coin." : e.lost === "exp" ? "You died. Lost 5 EXP." : "You died. Nothing to lose.");
+        if (e.type === "player_died") say((e.lost === "coin" ? "You died. Lost 1 coin." : e.lost === "exp" ? "You died. Lost 5 EXP." : "You died.") + (e.levelLost ? ` You also lost a level (now level ${stateRef.current?.player.level}).` : ""));
       }
       if (events.length) commit();
     };
@@ -195,7 +195,7 @@ export default function Game() {
         </div>
       </div>
       <p className="text-xs text-muted">
-        PC: A/D or left/right to move, W/up/K to jump (in fields), Space to attack, 1-8 skills, E to use. Walk through the east door of the hall to reach the field; walk left in a field to return. {PLACEHOLDER_NOTE}{" "}
+        Dying costs 1 coin (or 5 EXP), and sometimes a level [DRAFT chance]. PC: A/D or left/right to move, W/up/K to jump (in fields), Space to attack, 1-8 skills, E to use. Walk through the east door of the hall to reach the field; walk left in a field to return. {PLACEHOLDER_NOTE}{" "}
         <button className="underline" onClick={() => { resetSave(); stateRef.current = newState(); force((n) => n + 1); }}>Reset save</button>
       </p>
     </div>

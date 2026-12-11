@@ -179,3 +179,8 @@ export const allyRankCost = (toRankIndex: number) => 5 * (toRankIndex - 4); // S
 export const WIN_RANK = "SSS";
 export const WIN_FUNDS = 100; // placeholder
 export const WIN_TEXT = "You break the seal. The Guild Master steps out, looks at the rebuilt guild, and says: \"...Who ate my snacks?\" The guild is whole again. (More of the story is coming soon.)";
+
+// ---- Slice 12 (level loss on death) ----
+// Decided: dying can also lose a level. The condition is not decided; this chance is Claude's DRAFT (PLACEHOLDER).
+// You never drop below level 1. Your EXP inside the level is kept (capped), and the +1 max HP from that level goes away.
+export const LEVEL_LOSS_CHANCE = 0.2;
