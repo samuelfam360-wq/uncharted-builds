@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { workShift, profPay, profWait, rentDue, collectRent, buyProperty, sellProperty, combinedSkillName, setClock, seasonIdAt, applySeasonClaim, heartsOf, traitSlots, knownTraits, activeTraits, learnTrait, toggleTrait, canBreed, breedPets, petName, petMult, tryTame, setPetOut, activePet, petDamage, tameHint, spawnMonsters, availableRankQuests, activeRankQuest, skillPower, weaponDamage, loseLevelRoll, setRandom, rankQuestKills, enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
+import { bribe, bribePrice, canBribe, workShift, profPay, profWait, rentDue, collectRent, buyProperty, sellProperty, combinedSkillName, setClock, seasonIdAt, applySeasonClaim, heartsOf, traitSlots, knownTraits, activeTraits, learnTrait, toggleTrait, canBreed, breedPets, petName, petMult, tryTame, setPetOut, activePet, petDamage, tameHint, spawnMonsters, availableRankQuests, activeRankQuest, skillPower, weaponDamage, loseLevelRoll, setRandom, rankQuestKills, enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
 import { migrate } from "./save";
 import { JUNK_WEAPONS, MASTERY_TITLE_LEVEL, masteryXpNeeded, MASTERIES, SKILLS, ALLIES, MERGES, mergeTitleName, SEASONAL_TITLES } from "./content";
 import { FTILE, GROUND_TOP, MH, PH } from "./field";
@@ -802,5 +802,32 @@ describe("slice 22: professions", () => {
     const loaded = migrate(JSON.parse(JSON.stringify({ ...newState(), professions: undefined, properties: undefined })));
     expect(loaded.professions.cook.level).toBe(1); expect(loaded.properties).toEqual({});
     setClock(Date.now);
+  });
+});
+
+describe("slice 23: rank bribery", () => {
+  it("a bribe skips the rest of the rank-up, or gets you caught", () => {
+    const s = newState(); s.player.coins = 100;
+    setRandom(() => 0.1); // caught
+    const caught = bribe(s);
+    expect(caught[0]).toMatchObject({ type: "bribe_caught", coins: 25 });
+    expect(s.rank).toBe(0); expect(s.player.coins).toBe(75);
+    expect(s.titles).toContain("hidden-caught-red-handed");
+    equipTitle(s, "hidden-caught-red-handed");
+    expect(bribePrice(s)).toBe(20);
+    setRandom(() => 0.9); // not caught
+    const ok = bribe(s);
+    expect(ok.some((e) => e.type === "rank_up")).toBe(true);
+    expect(s.rank).toBe(1); expect(s.player.coins).toBe(55);
+    expect(s.titles).toContain("hidden-bought-and-paid-for");
+    expect(bribePrice(s)).toBe(40); // price doubles each rank (with the 20% discount)
+    s.player.coins = 10; expect(canBribe(s)).toBe(false);
+    setRandom(Math.random);
+  });
+  it("Bought and Paid For adds a coin to every job shift", () => {
+    let now = 1; setClock(() => now);
+    const s = newState(); s.titles.push("hidden-bought-and-paid-for"); equipTitle(s, "hidden-bought-and-paid-for");
+    expect(workShift(s, "blacksmith")[0]).toMatchObject({ coins: 7 });
+    now += 1; setClock(Date.now);
   });
 });
