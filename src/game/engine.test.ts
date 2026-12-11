@@ -898,3 +898,15 @@ describe("slice 27: hero never stuck in the floor", () => {
     expect(unstickPlayer(s)).toBe(false);
   });
 });
+
+describe("slice 28: server progress check answers", () => {
+  it("keeps the title ready to claim when the server can't see believable progress", () => {
+    for (const r of ["nosave", "notyet", "flagged"] as const) {
+      const s = newState(); s.season.earned = ["season-slayer"];
+      const msg = applySeasonClaim(s, "season-slayer", r, null);
+      expect(msg).toMatch(/Season Reaper/);
+      expect(s.season.earned).toEqual(["season-slayer"]);
+      expect(s.titles.some((t) => t.startsWith("season-slayer"))).toBe(false);
+    }
+  });
+});

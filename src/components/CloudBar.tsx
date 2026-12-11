@@ -85,6 +85,7 @@ export default function CloudBar({ getState, replaceState, commit }: Props) {
     setClaiming(true);
     rollSeason(st);
     try {
+      await push(true); // slice 28: the server checks the online save, so send the newest one first
       const { result, remaining } = await claimSeasonalTitle(st.season.id, title);
       setMsg(applySeasonClaim(st, title, result, remaining));
       logAction("seasonal_claim", { title, result });
