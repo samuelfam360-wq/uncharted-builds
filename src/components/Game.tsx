@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, SEAL_TEXT, SEALED_DOOR_TEXT, HOLOGRAM_INTRO, PREVIEW_MORE, TIPS, ALLIES, allyRankCost, WIN_TEXT, RANK_NAMES, HIDDEN_TITLES, STAFF, STAFF_EFFECTS, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
+import { PET_LEVEL_CAP, PET_LIMIT, petExpNeeded, APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, SEAL_TEXT, SEALED_DOOR_TEXT, HOLOGRAM_INTRO, PREVIEW_MORE, TIPS, ALLIES, allyRankCost, WIN_TEXT, RANK_NAMES, HIDDEN_TITLES, STAFF, STAFF_EFFECTS, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
 import {
-  GRIDS, MAP_H, MAP_W, SPOT_LABEL, TILE, addTip, allyRankUp, canAllyRankUp, canEnterZone, canFreeMaster, freeMaster, winChecks, canHire, cancelQuest, mergePreview, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, rankQuestKills, activeRankQuest, availableRankQuests, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
+  GRIDS, tryTame, setPetOut, activePet, petDamage, tameHint, hasTamerWeapon, speciesById, MAP_H, MAP_W, SPOT_LABEL, TILE, addTip, allyRankUp, canAllyRankUp, canEnterZone, canFreeMaster, freeMaster, winChecks, canHire, cancelQuest, mergePreview, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, rankQuestKills, activeRankQuest, availableRankQuests, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
   type GameEvent, type GameState, type Spot,
 } from "@/game/engine";
 import { loadState, logAction, resetSave, saveState } from "@/game/save";
@@ -14,7 +14,7 @@ import { FIELDS, FIELD_PX_W, FIELD_H, FTILE, GROUND_TOP, fieldTile } from "@/gam
 
 const W = MAP_W * TILE, H = MAP_H * TILE;
 
-type Panel = null | { kind: Spot } | { kind: "msg"; text: string } | { kind: "masteries" } | { kind: "titles" } | { kind: "skills" };
+type Panel = null | { kind: Spot } | { kind: "msg"; text: string } | { kind: "masteries" } | { kind: "titles" } | { kind: "skills" } | { kind: "pets" };
 
 export default function Game() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -30,6 +30,7 @@ export default function Game() {
   const [ready, setReady] = useState(false);
   const promptRef = useRef<Spot | null>(null);
   const castRef = useRef<(i: number) => void>(() => undefined);
+  const tameRef = useRef<() => void>(() => undefined);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const setPanel = useCallback((p: Panel) => { panelRef.current = p; setPanelState(p); }, []);
@@ -66,6 +67,7 @@ export default function Game() {
       if (k === "e" && !keys.current.has("e")) interact();
       if (k === "escape") setPanel(null);
       if (/^[1-8]$/.test(k) && !panelRef.current) castRef.current(Number(k) - 1);
+      if (k === "t" && !keys.current.has("t") && !panelRef.current) tameRef.current();
       keys.current.add(k);
     };
     const up = (e: KeyboardEvent) => keys.current.delete(e.key.toLowerCase());
@@ -77,6 +79,9 @@ export default function Game() {
         logAction(e.type, "type" in e ? { ...e } : undefined);
         if (e.type === "monster_killed") { say(`Defeated ${e.name ?? MONSTER.name}: +${e.exp} EXP, +${e.coins} coin`); respawnAt = performance.now() + 4000; }
         if (e.type === "level_up") say(`Level up! Level ${e.level}`);
+        if (e.type === "pet_tamed") say(`Tamed a ${e.name}! It joins you as a pet.`);
+        if (e.type === "tame_failed") say(e.reason);
+        if (e.type === "pet_level_up") say(`Your ${e.name} is now level ${e.level}`);
         if (e.type === "mastery_level_up") say(`${MASTERIES.find((m) => m.id === e.mastery)?.name} mastery level ${e.level}`);
         if (e.type === "title_earned") say(`New title: ${titleName(e.id)}`);
         if (e.type === "skill_unlocked") say(`Skill unlocked: ${SKILLS.find((x) => x.id === e.id)?.name}`);
@@ -95,6 +100,7 @@ export default function Game() {
       if (events.length) commit();
     };
 
+    tameRef.current = () => { if (!panelRef.current && stateRef.current) handle(tryTame(stateRef.current)); };
     castRef.current = (i: number) => { if (!panelRef.current && stateRef.current) handle(castSkill(stateRef.current, i)); };
 
     const loop = (now: number) => {
@@ -148,6 +154,7 @@ export default function Game() {
           <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { logAction("open_masteries"); setPanel({ kind: "masteries" }); }}>Masteries</button>
           <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { logAction("open_titles"); setPanel({ kind: "titles" }); }}>Titles ({s.titles.length})</button>
           <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { logAction("open_skills"); setTestStep(0); setPanel({ kind: "skills" }); }}>Skills</button>
+          <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { logAction("open_pets"); setPanel({ kind: "pets" }); }}>Pets ({s.pets.length})</button>
         </span>
       </div>
       {eq.map(({ weapon: w }) => <div key={w.id} className="rounded bg-panel px-2 py-1 text-xs text-muted">{MASTERIES.find((m) => m.id === w.mastery)?.name} mastery Lv {s.masteries[w.mastery].level}/{MASTERY_CAP} ({s.masteries[w.mastery].xp}/{masteryXpNeeded(s.masteries[w.mastery].level)})</div>)}
@@ -181,6 +188,7 @@ export default function Game() {
         />
         <div className="flex gap-3">
           <button onClick={interact} className="h-16 w-16 rounded-full bg-panel-2 text-sm">Use</button>
+          {s.mode === "field" && hasTamerWeapon(s) && <button onClick={() => tameRef.current()} className="h-16 w-16 rounded-full bg-panel-2 text-sm">Tame</button>}
           <button
             className="h-16 w-16 touch-none rounded-full bg-panel-2 text-sm"
             onPointerDown={() => (touch.current.jump = true)}
@@ -199,7 +207,7 @@ export default function Game() {
       </div>
       <CloudBar getState={getState} replaceState={replaceState} />
       <p className="text-xs text-muted">
-        Dying costs 1 coin (or 5 EXP), and sometimes a level [DRAFT chance]. PC: A/D or left/right to move, W/up/K to jump (in fields), Space to attack, 1-8 skills, E to use. Walk through the east door of the hall to reach the field; walk left in a field to return. {PLACEHOLDER_NOTE}{" "}
+        Dying costs 1 coin (or 5 EXP), and sometimes a level [DRAFT chance]. PC: A/D or left/right to move, W/up/K to jump (in fields), Space to attack, 1-8 skills, E to use, T to tame (Tamer weapon equipped, monster below 30% HP). Walk through the east door of the hall to reach the field; walk left in a field to return. {PLACEHOLDER_NOTE}{" "}
         <button className="underline" onClick={() => { resetSave(); stateRef.current = newState(); force((n) => n + 1); }}>Reset save</button>
       </p>
     </div>
@@ -213,6 +221,25 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }:
   const btn = "mt-2 block w-full rounded bg-panel-2 p-2 text-left hover:bg-line";
   const closeBtn = <button className="mt-3 rounded bg-line px-3 py-1" onClick={close}>Close</button>;
   const kind = panel.kind;
+  if (kind === "pets") {
+    const out = activePet(s);
+    return (
+      <div className={box}><b>Pets</b> <span className="text-muted">({s.pets.length}/{PET_LIMIT} [PLACEHOLDER limit]; tame with a Tamer weapon equipped once a monster is below 30% HP, press T or Tame; one pet out at a time; each kind has a hidden taming trick [DRAFT])</span>
+        {s.pets.length === 0 && <p className="mt-2 text-muted">No pets yet.</p>}
+        {s.pets.map((p) => (
+          <div key={p.id} className="mt-1 rounded bg-panel-2 px-2 py-1">
+            <div className="flex justify-between"><span>{speciesById(p.species).name}{p.active ? " (out)" : ""}</span><span>Lv {p.level}/{PET_LEVEL_CAP} ({p.level >= PET_LEVEL_CAP ? "max" : `${p.exp}/${petExpNeeded(p.level)}`})</span></div>
+            <div className="text-xs text-muted">Bite {petDamage(p)} damage · {p.kills} kills · {p.petPoints} pet points (they will switch on pet skills later)</div>
+            <button className="mt-1 rounded bg-line px-2 py-0.5 text-xs" onClick={() => { setPetOut(s, p.active ? null : p.id); logAction("pet_out", { id: p.active ? null : p.id }); commit(); }}>{p.active ? "Call back" : "Send out"}</button>
+          </div>
+        ))}
+        {out && <p className="mt-2 text-muted">Your {speciesById(out.species).name} follows you and bites the nearest monster once a second.</p>}
+        <p className="mt-3"><b>Taming tricks</b> <span className="text-muted">(shown after you tame that kind once)</span></p>
+        {["slime", "cave-bat", "mushroom", "apple"].map((id) => <div key={id} className="mt-1 flex justify-between rounded bg-panel-2 px-2 py-1"><span>{speciesById(id).name}</span><span>{tameHint(s, id)}</span></div>)}
+        {closeBtn}
+      </div>
+    );
+  }
   if (kind === "masteries") {
     return (
       <div className={box}><b>Masteries</b> <span className="text-muted">(grow by hitting with that weapon; Lv {MASTERY_TITLE_LEVEL} gives a basic title)</span>
@@ -474,6 +501,7 @@ function drawField(ctx: CanvasRenderingContext2D, s: GameState) {
     ctx.fillStyle = "#400"; ctx.fillRect(m.x - 10, m.y - 24, 20, 3);
     ctx.fillStyle = "#6c6"; ctx.fillRect(m.x - 10, m.y - 24, 20 * Math.max(0, m.hp) / (m.maxHp ?? MONSTER.hp), 3);
   }
+  drawPet(ctx, s, t);
   ctx.globalAlpha = p.invuln > 0 && Math.floor(p.invuln * 20) % 2 ? 0.4 : 1;
   drawPlayer(ctx, p.x, p.y + 2, p.facing.x, 0);
   ctx.globalAlpha = 1;
@@ -486,6 +514,17 @@ function drawField(ctx: CanvasRenderingContext2D, s: GameState) {
     ctx.fillRect(fx > 0 ? p.x + 8 : p.x - 8 - p.flashRange, p.y - 4, p.flashRange, 2);
   }
   ctx.restore();
+}
+
+// The pet that is out: its monster drawn smaller, with a small heart over it.
+function drawPet(ctx: CanvasRenderingContext2D, s: GameState, t: number) {
+  const pet = activePet(s);
+  if (!pet || !s.petPos) return;
+  const { x, y } = s.petPos;
+  ctx.save(); ctx.translate(x, y); ctx.scale(0.75, 0.75);
+  drawMonster(ctx, 0, 0, "normal", t, pet.species);
+  ctx.restore();
+  ctx.fillStyle = "#ff6b8a"; ctx.fillRect(x - 3, y - 20, 2, 2); ctx.fillRect(x + 1, y - 20, 2, 2); ctx.fillRect(x - 3, y - 18, 6, 2); ctx.fillRect(x - 1, y - 16, 2, 2);
 }
 
 // Slice 15 placeholder shot looks: arrow, bullet, magic bolt.
@@ -522,6 +561,7 @@ function draw(ctx: CanvasRenderingContext2D, s: GameState) {
     ctx.fillStyle = "#6c6"; ctx.fillRect(m.x - 10, m.y - 22, 20 * Math.max(0, m.hp) / (m.maxHp ?? MONSTER.hp), 3);
   }
   const p = s.player;
+  drawPet(ctx, s, performance.now() / 1000);
   ctx.globalAlpha = p.invuln > 0 && Math.floor(p.invuln * 20) % 2 ? 0.4 : 1;
   drawPlayer(ctx, p.x, p.y, p.facing.x, p.facing.y);
   ctx.globalAlpha = 1;

@@ -52,6 +52,10 @@ export function migrate(raw: unknown): GameState {
   if (out.sealed) initAllies(out); // old sealed saves get their allies at the seal rank
   out.mode = s.mode === "field" ? "field" : "hall";
   out.shots = []; // shots in flight are not kept
+  out.pets = (s.pets ?? []).map((p) => ({ ...p }));
+  out.tamed = s.tamed ?? [];
+  if (out.pets.filter((p) => p.active).length > 1) out.pets.forEach((p, i) => { p.active = i === out.pets.findIndex((x) => x.active); });
+  delete out.petPos; delete out.petCd;
   out.monsters = (out.mode === "field" ? s.monsters ?? [] : []).map((m) => ({ ...m, kind: m.kind ?? "normal", maxHp: m.maxHp ?? Math.max(m.hp, 1) }));
   out.player.cds = [0, 0, 0, 0];
   out.player.flashRange = 0;
@@ -61,7 +65,7 @@ export function migrate(raw: unknown): GameState {
 
 const SAVED_AT_KEY = "gm-saved-at-v1";
 // Strip what never needs saving (shots in flight hold monster references).
-export const saveJson = (s: GameState) => JSON.stringify({ ...s, shots: [] });
+export const saveJson = (s: GameState) => JSON.stringify({ ...s, shots: [], petPos: undefined, petCd: undefined });
 
 export function saveState(s: GameState): void {
   try { const st = store(); st?.setItem(SAVE_KEY, saveJson(s)); st?.setItem(SAVED_AT_KEY, String(Date.now())); } catch { /* storage full or blocked */ }
