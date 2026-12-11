@@ -45,6 +45,9 @@ export default function Game() {
   const [sound, setSound] = useState({ sound: true, music: true });
   const [touchMode, setTouchMode] = useState<TouchMode>("auto");
   const knobRef = useRef<HTMLDivElement>(null);
+  const [started, setStarted] = useState(false);
+  const startedRef = useRef(false);
+  const start = useCallback(() => { if (startedRef.current) return; startedRef.current = true; unlockAudio(); sfx("level"); setStarted(true); logAction("title_start"); }, []);
   const say = useCallback((t: string) => {
     setToast(t);
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -80,6 +83,7 @@ export default function Game() {
     loadArt();
     const down = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
+      if (!startedRef.current) { if (k === "enter" || k === " ") { e.preventDefault(); start(); } return; }
       if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) e.preventDefault();
       if (k === "e" && !keys.current.has("e")) interact();
       if (k === "escape") setPanel(null);
@@ -139,7 +143,7 @@ export default function Game() {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const s = stateRef.current!;
-      if (!panelRef.current) {
+      if (!panelRef.current && startedRef.current) {
         const k = keys.current;
         let dx = (k.has("d") || k.has("arrowright") ? 1 : 0) - (k.has("a") || k.has("arrowleft") ? 1 : 0);
         let dy = (k.has("s") || k.has("arrowdown") ? 1 : 0) - (k.has("w") || k.has("arrowup") ? 1 : 0);
@@ -164,7 +168,7 @@ export default function Game() {
     };
     raf = requestAnimationFrame(loop);
     return () => { cancelAnimationFrame(raf); window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
-  }, [ready, interact, say, commit, setPanel]);
+  }, [ready, interact, say, commit, setPanel, start]);
 
   const s = stateRef.current;
   if (!s) return <div className="p-6 text-muted">Loading...</div>;
@@ -184,6 +188,7 @@ export default function Game() {
 
   return (
     <div className="game-ui mx-auto flex max-w-[680px] flex-col gap-2 p-2 text-text select-none">
+      {!started && <TitleScreen s={s} onStart={start} />}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-panel p-2 text-sm">
         <span>HP {s.player.hp}/{s.player.maxHp}</span>
         <span>Rank {RANKS[s.rank]} ({RANK_NAMES[s.rank]})</span>
@@ -720,5 +725,24 @@ function JobsPanel({ s, commit, say }: { s: GameState; commit: () => void; say: 
         );
       })}
     </>
+  );
+}
+
+// Slice 29: the game's name and a title screen (the link and repo keep their names).
+export const GAME_NAME = "Rank F Rising";
+export const GAME_TAGLINE = "Rebuild the guild. Climb from F to SSS. Unseal the master.";
+function TitleScreen({ s, onStart }: { s: GameState; onStart: () => void }) {
+  const fresh = s.player.level === 1 && s.player.exp === 0 && s.rank === 0 && !s.flags.registered;
+  return (
+    <div className="title-screen fixed inset-0 z-40 flex flex-col items-center justify-center gap-5 bg-ink/95 p-6 text-center">
+      <div className="text-xs tracking-[0.4em] text-muted">A GUILD MASTER STORY</div>
+      <h1 className="title-logo text-5xl leading-none text-gold sm:text-7xl">{GAME_NAME}</h1>
+      <p className="max-w-md text-sm text-text">{GAME_TAGLINE}</p>
+      <button autoFocus onClick={onStart} className="rounded border-2 border-ink bg-gold px-8 py-3 text-lg font-semibold text-ink shadow-[0_4px_0_#0c0818]">
+        {fresh ? "Start" : "Continue"}
+      </button>
+      {!fresh && <p className="text-xs text-muted">Level {s.player.level} · Rank {RANKS[s.rank]} ({RANK_NAMES[s.rank]}) · {s.player.coins} coins</p>}
+      <p className="text-[10px] text-muted">Tap or press Enter. Sound and music start when you play.</p>
+    </div>
   );
 }
