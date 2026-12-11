@@ -1,5 +1,5 @@
 import { FIELD_PX_W, FIELD_START, FIELD_SPEED, FTILE, GRAVITY, GROUND_TOP, JUMP_V, MAX_FALL, MH, MW, PH, PW, SPAWN_COLS, SPECIAL_COL, isFloor, tileAtPx } from "./field";
-import { TAME_HP_SHARE, TAME_REACH, PET_LEVEL_CAP, PET_ATTACK_SECONDS, PET_POINTS, PET_CAP_MULT, PET_RANGE, PET_LIMIT, petExpNeeded, TAME_CONDITIONS, RANK_QUESTS, SPECIES, ZONE_SPECIES, SKILL2_DAMAGE_MULT, HIDDEN_TITLES, SLIME_MERCY_DEATHS, SLIME_MERCY_MISS, LAST_BREATH_DAMAGE, JUNK_CONNOISSEUR_DAMAGE, LEVEL_LOSS_CHANCE, ACCOUNTANT_MULT, BOARD_MANAGER_COINS, COOK_MAX_HP, FRONT_DESK_KILL_CUT, PET_KEEPER_COINS, ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
+import { BOND_HEARTS, BOND_PER_HEART, BOND_GAIN, TRAIT_COST, TRAIT_SLOT_HEARTS, BREED_LEVEL, BREED_TAMING_LEVEL, PET_TRAITS, LEARNABLE_TRAITS, SPECIES_TRAIT, TAME_HP_SHARE, TAME_REACH, PET_LEVEL_CAP, PET_ATTACK_SECONDS, PET_POINTS, PET_CAP_MULT, PET_RANGE, PET_LIMIT, petExpNeeded, TAME_CONDITIONS, RANK_QUESTS, SPECIES, ZONE_SPECIES, SKILL2_DAMAGE_MULT, HIDDEN_TITLES, SLIME_MERCY_DEATHS, SLIME_MERCY_MISS, LAST_BREATH_DAMAGE, JUNK_CONNOISSEUR_DAMAGE, LEVEL_LOSS_CHANCE, ACCOUNTANT_MULT, BOARD_MANAGER_COINS, COOK_MAX_HP, FRONT_DESK_KILL_CUT, PET_KEEPER_COINS, ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
 
 export const TILE = 32;
 export const MAP_W = 20;
@@ -41,7 +41,11 @@ export const SPOT_LABEL: Record<Spot, string> = {
 export type MonsterKind = "normal" | "special" | "exam";
 export type Monster = { x: number; y: number; hp: number; maxHp?: number; kind?: MonsterKind; hitCd: number; dir?: number; species?: string; nonTamerHit?: boolean; hitsOnPlayer?: number };
 // A tamed pet. One can be out at a time; it follows you and fights.
-export type Pet = { id: string; species: string; level: number; exp: number; petPoints: number; kills: number; active: boolean };
+export type Pet = {
+  id: string; species: string; level: number; exp: number; petPoints: number; kills: number; active: boolean;
+  bond?: number; outSecs?: number; learned?: string[]; traits?: string[];
+  base?: number; cap?: number; parents?: [string, string]; // only for bred pets
+};
 // A flying shot from a ranged or magic weapon. Not kept in saves.
 export type Shot = { x: number; y: number; vx: number; vy: number; left: number; weaponId: string; mastery: MasteryId; pierce: boolean; hit: Monster[] };
 export type ActiveQuest = { type: "rank"; kills: number; questId?: string } | { type: "special" } | { type: "exam" };
@@ -116,7 +120,9 @@ export type GameEvent =
   | { type: "ally_rank_up"; id: string; rank: string }
   | { type: "pet_tamed"; id: string; name: string }
   | { type: "tame_failed"; reason: string }
-  | { type: "pet_level_up"; name: string; level: number };
+  | { type: "pet_level_up"; name: string; level: number }
+  | { type: "pet_heart"; name: string; hearts: number }
+  | { type: "pet_bred"; id: string; name: string };
 
 export const START = { x: 3.5 * TILE, y: 11 * TILE };
 
@@ -476,7 +482,7 @@ export function step(s: GameState, input: Input, dt: number): GameEvent[] {
     }
   }
   moveShots(s, dt, ev, (x, y) => SOLID.has(tileAt(x, y, s.zone)));
-  stepPet(s, dt);
+  stepPet(s, dt, ev);
 
   for (const m of s.monsters) {
     m.hitCd = Math.max(0, m.hitCd - dt);
@@ -584,7 +590,7 @@ function stepField(s: GameState, input: Input, dt: number, ev: GameEvent[]) {
     }
   }
   moveShots(s, dt, ev, (x, y) => tileAtPx(z, x, y) === "#");
-  stepPet(s, dt);
+  stepPet(s, dt, ev);
 
   for (const m of s.monsters) {
     m.hitCd = Math.max(0, m.hitCd - dt);
@@ -775,10 +781,84 @@ export function respawnIfEmpty(s: GameState) {
 export const petById = (s: GameState, id: string) => s.pets.find((p) => p.id === id);
 export const activePet = (s: GameState) => s.pets.find((p) => p.active) ?? null;
 export const hasTamerWeapon = (s: GameState) => equippedWeapons(s).some(({ weapon }) => weapon.mastery === "tamer");
-// Damage grows 1 per 5 levels, up to PET_CAP_MULT times the species' own (PLACEHOLDER growth).
+// A bred pet's species is its parents' species joined with "+".
+export const speciesParts = (species: string) => species.split("+");
+export const petName = (p: { species: string }) => speciesParts(p.species).map((x) => speciesById(x).name).join(" × ");
+export const heartsOf = (p: Pet) => BOND_HEARTS.filter((n) => (p.bond ?? 0) >= n).length;
+export const traitSlots = (p: Pet) => 1 + TRAIT_SLOT_HEARTS.filter((h) => heartsOf(p) >= h).length;
+// Its species' own trait (a breed has each parent species'), plus learned ones.
+export function knownTraits(p: Pet): string[] {
+  const own = speciesParts(p.species).map((x) => SPECIES_TRAIT[x]).filter(Boolean);
+  return [...new Set([...own, ...(p.learned ?? [])])].filter((t) => PET_TRAITS.some((x) => x.id === t));
+}
+// The traits switched on. A pet that never chose starts with its species' own.
+export function activeTraits(p: Pet): string[] {
+  const known = knownTraits(p);
+  return (p.traits ?? known.slice(0, 1)).filter((t) => known.includes(t)).slice(0, traitSlots(p));
+}
+export function learnTrait(s: GameState, petId: string, traitId: string): string | null {
+  const p = petById(s, petId);
+  if (!p) return "No such pet.";
+  if (!LEARNABLE_TRAITS.includes(traitId)) return "That trait can't be learned.";
+  if (knownTraits(p).includes(traitId)) return "Your pet already knows that trait.";
+  if (p.petPoints < TRAIT_COST) return `Learning a trait costs ${TRAIT_COST} pet points.`;
+  p.petPoints -= TRAIT_COST;
+  p.learned = [...(p.learned ?? []), traitId];
+  return null;
+}
+// Switch a known trait on or off (only as many as the pet has slots).
+export function toggleTrait(s: GameState, petId: string, traitId: string): string | null {
+  const p = petById(s, petId);
+  if (!p || !knownTraits(p).includes(traitId)) return "Your pet doesn't know that trait.";
+  const on = activeTraits(p);
+  if (on.includes(traitId)) { p.traits = on.filter((t) => t !== traitId); return null; }
+  if (on.length >= traitSlots(p)) return `This pet has ${traitSlots(p)} trait slot${traitSlots(p) === 1 ? "" : "s"}.`;
+  p.traits = [...on, traitId];
+  return null;
+}
+// Bond hearts and traits lift the pet's numbers (past the cap, as in the old design).
+export function petMult(p: Pet): { damage: number; speed: number; reach: number } {
+  const t = activeTraits(p).map((id) => PET_TRAITS.find((x) => x.id === id)!);
+  const sum = (k: "damage" | "speed" | "reach") => t.reduce((n, x) => n + (x[k] ?? 0), 0);
+  return { damage: 1 + BOND_PER_HEART * heartsOf(p) + sum("damage"), speed: 1 + sum("speed"), reach: 1 + sum("reach") };
+}
+const round1 = (n: number) => Math.round(n * 10) / 10;
+const petBase = (p: Pet) => p.base ?? speciesById(speciesParts(p.species)[0]).damage;
+export const petCap = (p: Pet) => p.cap ?? speciesById(speciesParts(p.species)[0]).damage * PET_CAP_MULT;
+// Damage grows 1 per 5 levels, up to PET_CAP_MULT times the species' own (PLACEHOLDER growth), then hearts and traits.
 export function petDamage(p: Pet): number {
-  const base = speciesById(p.species).damage;
-  return Math.min(base * PET_CAP_MULT, base + Math.floor((p.level - 1) / 5));
+  return round1(Math.min(petCap(p), petBase(p) + Math.floor((p.level - 1) / 5)) * petMult(p).damage);
+}
+export const petBiteSeconds = (p: Pet) => Math.round((PET_ATTACK_SECONDS / petMult(p).speed) * 100) / 100;
+export const petReach = (p: Pet) => PET_RANGE * petMult(p).reach;
+function addBond(p: Pet, n: number, ev: GameEvent[]) {
+  const before = heartsOf(p);
+  p.bond = (p.bond ?? 0) + n;
+  if (heartsOf(p) > before) ev.push({ type: "pet_heart", name: petName(p), hearts: heartsOf(p) });
+}
+// Breed two level 50 pets (Taming mastery 2). The parents stay; the baby mixes both.
+export function canBreed(s: GameState, a: string, b: string): string | null {
+  const pa = petById(s, a), pb = petById(s, b);
+  if (!pa || !pb || a === b) return "Pick two different pets.";
+  if (pa.level < BREED_LEVEL || pb.level < BREED_LEVEL) return `Both pets must be level ${BREED_LEVEL} to breed.`;
+  if (s.masteries.tamer.level < BREED_TAMING_LEVEL) return `Breeding needs Tamer mastery level ${BREED_TAMING_LEVEL}.`;
+  if (s.pets.length >= PET_LIMIT) return `You can keep ${PET_LIMIT} pets.`;
+  return null;
+}
+export function breedPets(s: GameState, a: string, b: string): GameEvent[] {
+  const why = canBreed(s, a, b);
+  if (why) return [{ type: "tame_failed", reason: why }];
+  const pa = petById(s, a)!, pb = petById(s, b)!;
+  const species = [...new Set([...speciesParts(pa.species), ...speciesParts(pb.species)])].sort().join("+");
+  const cap = Math.max(petCap(pa), petCap(pb));
+  const baby: Pet = {
+    id: `pet-${Date.now().toString(36)}-${s.pets.length}`, species, level: 1, exp: 0, petPoints: 0, kills: 0, active: false,
+    base: Math.min(cap, round1((petDamage(pa) + petDamage(pb)) / 2)), cap,
+    parents: [pa.species, pb.species],
+    learned: [...new Set([...(pa.learned ?? []), ...(pb.learned ?? [])])],
+  };
+  s.pets.push(baby);
+  return [{ type: "pet_bred", id: baby.id, name: petName(baby) }];
 }
 function tameConditionMet(s: GameState, m: Monster): boolean {
   switch (m.species ?? "slime") {
@@ -830,7 +910,7 @@ export function setPetOut(s: GameState, id: string | null): boolean {
   return true;
 }
 // Follow the player and bite the nearest monster in range once a second.
-function stepPet(s: GameState, dt: number) {
+function stepPet(s: GameState, dt: number, ev: GameEvent[]) {
   const pet = activePet(s);
   if (!pet) return;
   const p = s.player;
@@ -839,17 +919,20 @@ function stepPet(s: GameState, dt: number) {
   const d = Math.hypot(want.x - pos.x, want.y - pos.y);
   if (d > 2) { const k = Math.min(1, (SPEED * 1.2 * dt) / d); pos.x += (want.x - pos.x) * k; pos.y += (want.y - pos.y) * k; }
   s.petPos = pos;
+  pet.outSecs = (pet.outSecs ?? 0) + dt;
+  const every = BOND_GAIN.outMinutes * 60;
+  if (pet.outSecs >= every) { const n = Math.floor(pet.outSecs / every); pet.outSecs -= n * every; addBond(pet, n, ev); }
   s.petCd = Math.max(0, (s.petCd ?? 0) - dt);
   if (s.petCd > 0) return;
   let target: Monster | null = null, bestD = Infinity;
   for (const m of s.monsters) {
     if (m.hp <= 0) continue;
     const md = Math.hypot(m.x - pos.x, m.y - pos.y);
-    if (md <= PET_RANGE && md < bestD) { target = m; bestD = md; }
+    if (md <= petReach(pet) && md < bestD) { target = m; bestD = md; }
   }
   if (!target) return;
   target.hp -= petDamage(pet);
-  s.petCd = PET_ATTACK_SECONDS;
+  s.petCd = PET_ATTACK_SECONDS / petMult(pet).speed;
 }
 // Kills while a pet is out give it EXP and pet points.
 function petGain(s: GameState, exp: number, boss: boolean, ev: GameEvent[]) {
@@ -857,12 +940,13 @@ function petGain(s: GameState, exp: number, boss: boolean, ev: GameEvent[]) {
   if (!pet) return;
   pet.kills += 1;
   pet.petPoints += boss ? PET_POINTS.boss : PET_POINTS.kill;
+  addBond(pet, boss ? BOND_GAIN.boss : BOND_GAIN.kill, ev);
   if (pet.level >= PET_LEVEL_CAP) return;
   pet.exp += exp;
   while (pet.level < PET_LEVEL_CAP && pet.exp >= petExpNeeded(pet.level)) {
     pet.exp -= petExpNeeded(pet.level);
     pet.level += 1;
-    ev.push({ type: "pet_level_up", name: speciesById(pet.species).name, level: pet.level });
+    ev.push({ type: "pet_level_up", name: petName(pet), level: pet.level });
   }
   if (pet.level >= PET_LEVEL_CAP) pet.exp = 0;
 }

@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PET_LEVEL_CAP, PET_LIMIT, petExpNeeded, APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, SEAL_TEXT, SEALED_DOOR_TEXT, HOLOGRAM_INTRO, PREVIEW_MORE, TIPS, ALLIES, allyRankCost, WIN_TEXT, RANK_NAMES, HIDDEN_TITLES, STAFF, STAFF_EFFECTS, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
+import { BOND_HEARTS, TRAIT_COST, BREED_LEVEL, PET_TRAITS, LEARNABLE_TRAITS, PET_LEVEL_CAP, PET_LIMIT, petExpNeeded, APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, SEAL_TEXT, SEALED_DOOR_TEXT, HOLOGRAM_INTRO, PREVIEW_MORE, TIPS, ALLIES, allyRankCost, WIN_TEXT, RANK_NAMES, HIDDEN_TITLES, STAFF, STAFF_EFFECTS, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
 import {
-  GRIDS, tryTame, setPetOut, activePet, petDamage, tameHint, hasTamerWeapon, speciesById, MAP_H, MAP_W, SPOT_LABEL, TILE, addTip, allyRankUp, canAllyRankUp, canEnterZone, canFreeMaster, freeMaster, winChecks, canHire, cancelQuest, mergePreview, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, rankQuestKills, activeRankQuest, availableRankQuests, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
+  GRIDS, petName, heartsOf, traitSlots, knownTraits, activeTraits, learnTrait, toggleTrait, canBreed, breedPets, petBiteSeconds, tryTame, setPetOut, activePet, petDamage, tameHint, hasTamerWeapon, speciesById, MAP_H, MAP_W, SPOT_LABEL, TILE, addTip, allyRankUp, canAllyRankUp, canEnterZone, canFreeMaster, freeMaster, winChecks, canHire, cancelQuest, mergePreview, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, rankQuestKills, activeRankQuest, availableRankQuests, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
   type GameEvent, type GameState, type Spot,
 } from "@/game/engine";
 import { loadState, logAction, resetSave, saveState } from "@/game/save";
@@ -82,6 +82,7 @@ export default function Game() {
         if (e.type === "pet_tamed") say(`Tamed a ${e.name}! It joins you as a pet.`);
         if (e.type === "tame_failed") say(e.reason);
         if (e.type === "pet_level_up") say(`Your ${e.name} is now level ${e.level}`);
+        if (e.type === "pet_heart") say(`Your ${e.name} now has ${e.hearts} bond heart${e.hearts === 1 ? "" : "s"}`);
         if (e.type === "mastery_level_up") say(`${MASTERIES.find((m) => m.id === e.mastery)?.name} mastery level ${e.level}`);
         if (e.type === "title_earned") say(`New title: ${titleName(e.id)}`);
         if (e.type === "skill_unlocked") say(`Skill unlocked: ${SKILLS.find((x) => x.id === e.id)?.name}`);
@@ -154,7 +155,7 @@ export default function Game() {
           <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { logAction("open_masteries"); setPanel({ kind: "masteries" }); }}>Masteries</button>
           <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { logAction("open_titles"); setPanel({ kind: "titles" }); }}>Titles ({s.titles.length})</button>
           <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { logAction("open_skills"); setTestStep(0); setPanel({ kind: "skills" }); }}>Skills</button>
-          <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { logAction("open_pets"); setPanel({ kind: "pets" }); }}>Pets ({s.pets.length})</button>
+          <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { logAction("open_pets"); setTestStep(0); setPanel({ kind: "pets" }); }}>Pets ({s.pets.length})</button>
         </span>
       </div>
       {eq.map(({ weapon: w }) => <div key={w.id} className="rounded bg-panel px-2 py-1 text-xs text-muted">{MASTERIES.find((m) => m.id === w.mastery)?.name} mastery Lv {s.masteries[w.mastery].level}/{MASTERY_CAP} ({s.masteries[w.mastery].xp}/{masteryXpNeeded(s.masteries[w.mastery].level)})</div>)}
@@ -223,17 +224,39 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }:
   const kind = panel.kind;
   if (kind === "pets") {
     const out = activePet(s);
+    const pick = st > 0 ? s.pets[st - 1] : null; // first parent picked for breeding
+    const done = (msg: string | null, ok: string) => { say(msg ?? ok); commit(); };
     return (
       <div className={box}><b>Pets</b> <span className="text-muted">({s.pets.length}/{PET_LIMIT} [PLACEHOLDER limit]; tame with a Tamer weapon equipped once a monster is below 30% HP, press T or Tame; one pet out at a time; each kind has a hidden taming trick [DRAFT])</span>
         {s.pets.length === 0 && <p className="mt-2 text-muted">No pets yet.</p>}
-        {s.pets.map((p) => (
-          <div key={p.id} className="mt-1 rounded bg-panel-2 px-2 py-1">
-            <div className="flex justify-between"><span>{speciesById(p.species).name}{p.active ? " (out)" : ""}</span><span>Lv {p.level}/{PET_LEVEL_CAP} ({p.level >= PET_LEVEL_CAP ? "max" : `${p.exp}/${petExpNeeded(p.level)}`})</span></div>
-            <div className="text-xs text-muted">Bite {petDamage(p)} damage · {p.kills} kills · {p.petPoints} pet points (they will switch on pet skills later)</div>
-            <button className="mt-1 rounded bg-line px-2 py-0.5 text-xs" onClick={() => { setPetOut(s, p.active ? null : p.id); logAction("pet_out", { id: p.active ? null : p.id }); commit(); }}>{p.active ? "Call back" : "Send out"}</button>
-          </div>
-        ))}
-        {out && <p className="mt-2 text-muted">Your {speciesById(out.species).name} follows you and bites the nearest monster once a second.</p>}
+        {s.pets.map((p, i) => {
+          const known = knownTraits(p), on = activeTraits(p), h = heartsOf(p);
+          return (
+            <div key={p.id} className="mt-1 rounded bg-panel-2 px-2 py-1">
+              <div className="flex justify-between"><span>{petName(p)}{p.active ? " (out)" : ""}{p.parents ? " [bred]" : ""}</span><span>Lv {p.level}/{PET_LEVEL_CAP} ({p.level >= PET_LEVEL_CAP ? "max" : `${p.exp}/${petExpNeeded(p.level)}`})</span></div>
+              <div className="text-xs text-muted">Bite {petDamage(p)} damage every {petBiteSeconds(p)}s · {p.kills} kills · {p.petPoints} pet points · {"♥".repeat(h)}{"♡".repeat(BOND_HEARTS.length - h)} bond {p.bond ?? 0}{h < BOND_HEARTS.length ? `/${BOND_HEARTS[h]}` : ""}</div>
+              <div className="text-xs">Traits ({on.length}/{traitSlots(p)} on): {known.map((t) => {
+                const tr = PET_TRAITS.find((x) => x.id === t)!;
+                return <button key={t} className={`mr-1 mt-1 rounded px-1 ${on.includes(t) ? "bg-gold text-ink" : "bg-line"}`} title={tr.text} onClick={() => done(toggleTrait(s, p.id, t), `${tr.name} ${on.includes(t) ? "off" : "on"}`)}>{tr.name}</button>;
+              })}</div>
+              <div className="text-xs">{LEARNABLE_TRAITS.filter((t) => !known.includes(t)).map((t) => {
+                const tr = PET_TRAITS.find((x) => x.id === t)!;
+                return <button key={t} className="mr-1 mt-1 rounded bg-line px-1 disabled:opacity-50" disabled={p.petPoints < TRAIT_COST} onClick={() => done(learnTrait(s, p.id, t), `Learned ${tr.name}`)}>Learn {tr.name} ({tr.text}, {TRAIT_COST} pts)</button>;
+              })}</div>
+              <button className="mt-1 mr-1 rounded bg-line px-2 py-0.5 text-xs" onClick={() => { setPetOut(s, p.active ? null : p.id); logAction("pet_out", { id: p.active ? null : p.id }); commit(); }}>{p.active ? "Call back" : "Send out"}</button>
+              {!pick && <button className="mt-1 rounded bg-line px-2 py-0.5 text-xs" onClick={() => setStep(i + 1)}>Breed with...</button>}
+              {pick && pick.id !== p.id && (
+                <button className="mt-1 rounded bg-gold px-2 py-0.5 text-xs text-ink disabled:opacity-50" disabled={!!canBreed(s, pick.id, p.id)} title={canBreed(s, pick.id, p.id) ?? ""} onClick={() => {
+                  for (const e of breedPets(s, pick.id, p.id)) { logAction(e.type, { ...e }); if (e.type === "pet_bred") say(`A baby ${e.name} hatched!`); }
+                  setStep(0); commit();
+                }}>Breed with {petName(pick)}</button>
+              )}
+            </div>
+          );
+        })}
+        {pick && <p className="mt-2 text-muted">Pick the second parent. {canBreed(s, pick.id, s.pets.find((x) => x.id !== pick.id)?.id ?? pick.id) ?? ""} <button className="underline" onClick={() => setStep(0)}>Cancel</button></p>}
+        {out && <p className="mt-2 text-muted">Your {petName(out)} follows you and bites the nearest monster.</p>}
+        <p className="mt-2 text-muted">Bond grows from fights while a pet is out and from time out with you; each heart adds 2%, and 3 and 5 hearts open trait slots. Breeding needs two level {BREED_LEVEL} pets; the parents stay and the baby mixes both. [Trait names and effects are DRAFT]</p>
         <p className="mt-3"><b>Taming tricks</b> <span className="text-muted">(shown after you tame that kind once)</span></p>
         {["slime", "cave-bat", "mushroom", "apple"].map((id) => <div key={id} className="mt-1 flex justify-between rounded bg-panel-2 px-2 py-1"><span>{speciesById(id).name}</span><span>{tameHint(s, id)}</span></div>)}
         {closeBtn}
@@ -522,7 +545,9 @@ function drawPet(ctx: CanvasRenderingContext2D, s: GameState, t: number) {
   if (!pet || !s.petPos) return;
   const { x, y } = s.petPos;
   ctx.save(); ctx.translate(x, y); ctx.scale(0.75, 0.75);
-  drawMonster(ctx, 0, 0, "normal", t, pet.species);
+  const parts = pet.species.split("+");
+  drawMonster(ctx, 0, 0, "normal", t, parts[0]);
+  if (parts[1]) { ctx.scale(0.55, 0.55); drawMonster(ctx, 14, -22, "normal", t, parts[1]); } // a bred pet carries a little of its other parent
   ctx.restore();
   ctx.fillStyle = "#ff6b8a"; ctx.fillRect(x - 3, y - 20, 2, 2); ctx.fillRect(x + 1, y - 20, 2, 2); ctx.fillRect(x - 3, y - 18, 6, 2); ctx.fillRect(x - 1, y - 16, 2, 2);
 }

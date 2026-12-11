@@ -262,3 +262,28 @@ export const TAME_CONDITIONS: Record<string, TameCondition> = {
   mushroom: { text: "Let it hit you twice first" },
   apple: { text: "Tame it while you have 3 HP or less" },
 };
+
+// ---- Slice 19 (pet bond, traits, breeding) ----
+// Decided: "Pets same as old design". From the old game: bond hearts at 30/100/250/500/1000 bond, +2% to the pet's stats per heart;
+// bond from kills while out (+1), special fights (+10) and every 5 minutes out; traits learned for 50 pet points; 1 trait slot,
+// another at 3 hearts and at 5; each species has its own trait. Breeding: both pets level 50 and Taming mastery level 2;
+// the parents stay; the baby is a mix of both species, starts from the average of the parents and can grow to the higher parent's cap;
+// it knows both parents' own traits and what they learned.
+// New pets only have bite damage, bite speed and reach, so the old stat traits are mapped onto those three. That mapping,
+// the trait names and each new monster's own trait are Claude's DRAFT.
+export const BOND_HEARTS = [30, 100, 250, 500, 1000] as const;
+export const BOND_PER_HEART = 0.02;
+export const BOND_GAIN = { kill: 1, boss: 10, outMinutes: 5 } as const;
+export const TRAIT_COST = 50;
+export const TRAIT_SLOT_HEARTS = [3, 5] as const;
+export const BREED_LEVEL = 50;
+export const BREED_TAMING_LEVEL = 2;
+export type PetTrait = { id: string; name: string; text: string; damage?: number; speed?: number; reach?: number };
+export const PET_TRAITS: PetTrait[] = [
+  { id: "sharp-teeth", name: "Sharp Teeth", text: "+10% bite damage", damage: 0.1 },
+  { id: "quick-bite", name: "Quick Bite", text: "Bites 10% faster", speed: 0.1 },
+  { id: "long-leash", name: "Long Leash", text: "+10% reach", reach: 0.1 },
+  { id: "pack-snack", name: "Pack Snack", text: "+5% bite damage and bites 5% faster", damage: 0.05, speed: 0.05 },
+];
+export const LEARNABLE_TRAITS = ["sharp-teeth", "quick-bite", "long-leash"];
+export const SPECIES_TRAIT: Record<string, string> = { slime: "pack-snack", "cave-bat": "quick-bite", mushroom: "sharp-teeth", apple: "long-leash" };
