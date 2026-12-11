@@ -1,5 +1,5 @@
 import { FIELD_PX_W, FIELD_START, FIELD_SPEED, FTILE, GRAVITY, GROUND_TOP, JUMP_V, MAX_FALL, MH, MW, PH, PW, SPAWN_COLS, SPECIAL_COL, isFloor, tileAtPx } from "./field";
-import { BRIBE_CAUGHT_CHANCE, BRIBE_DISCOUNT, BOUGHT_TITLE_COINS, bribeCost, PROFESSIONS, PROF_CAP, profXpNeeded, PROF_BONUS_PER_LEVEL, MERCHANT_ROLL, COOK_HEAL, PROPERTIES, RENT_CAP_HOURS, FLIP_PROFIT, type ProfessionId, SEASON_MONTHS, SEASONAL_TITLES, type SeasonStat, BOND_HEARTS, BOND_PER_HEART, BOND_GAIN, TRAIT_COST, TRAIT_SLOT_HEARTS, BREED_LEVEL, BREED_TAMING_LEVEL, PET_TRAITS, LEARNABLE_TRAITS, SPECIES_TRAIT, TAME_HP_SHARE, TAME_REACH, PET_LEVEL_CAP, PET_ATTACK_SECONDS, PET_POINTS, PET_CAP_MULT, PET_RANGE, PET_LIMIT, petExpNeeded, TAME_CONDITIONS, RANK_QUESTS, SPECIES, ZONE_SPECIES, SKILL_TIER_DAMAGE, SKILL_TIER_RANGE, HIDDEN_TITLES, SLIME_MERCY_DEATHS, SLIME_MERCY_MISS, LAST_BREATH_DAMAGE, JUNK_CONNOISSEUR_DAMAGE, LEVEL_LOSS_CHANCE, ACCOUNTANT_MULT, BOARD_MANAGER_COINS, COOK_MAX_HP, FRONT_DESK_KILL_CUT, PET_KEEPER_COINS, ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
+import { BOSSES, BOSS_SUMMON_KILLS, BOSS_STOMP_SECONDS, BOSS_STOMP_RANGE, BOSS_SCALE, BOSS_EGG_SECONDS, EGG_HATCH_SECONDS, EGG_TAMING_LEVEL, BRIBE_CAUGHT_CHANCE, BRIBE_DISCOUNT, BOUGHT_TITLE_COINS, bribeCost, PROFESSIONS, PROF_CAP, profXpNeeded, PROF_BONUS_PER_LEVEL, MERCHANT_ROLL, COOK_HEAL, PROPERTIES, RENT_CAP_HOURS, FLIP_PROFIT, type ProfessionId, SEASON_MONTHS, SEASONAL_TITLES, type SeasonStat, BOND_HEARTS, BOND_PER_HEART, BOND_GAIN, TRAIT_COST, TRAIT_SLOT_HEARTS, BREED_LEVEL, BREED_TAMING_LEVEL, PET_TRAITS, LEARNABLE_TRAITS, SPECIES_TRAIT, TAME_HP_SHARE, TAME_REACH, PET_LEVEL_CAP, PET_ATTACK_SECONDS, PET_POINTS, PET_CAP_MULT, PET_RANGE, PET_LIMIT, petExpNeeded, TAME_CONDITIONS, RANK_QUESTS, SPECIES, ZONE_SPECIES, SKILL_TIER_DAMAGE, SKILL_TIER_RANGE, HIDDEN_TITLES, SLIME_MERCY_DEATHS, SLIME_MERCY_MISS, LAST_BREATH_DAMAGE, JUNK_CONNOISSEUR_DAMAGE, LEVEL_LOSS_CHANCE, ACCOUNTANT_MULT, BOARD_MANAGER_COINS, COOK_MAX_HP, FRONT_DESK_KILL_CUT, PET_KEEPER_COINS, ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
 
 export const TILE = 32;
 export const MAP_W = 20;
@@ -38,8 +38,8 @@ export const SPOT_LABEL: Record<Spot, string> = {
   M: "Sealed door",
 };
 
-export type MonsterKind = "normal" | "special" | "exam";
-export type Monster = { x: number; y: number; hp: number; maxHp?: number; kind?: MonsterKind; hitCd: number; dir?: number; species?: string; nonTamerHit?: boolean; hitsOnPlayer?: number };
+export type MonsterKind = "normal" | "special" | "exam" | "boss";
+export type Monster = { x: number; y: number; hp: number; maxHp?: number; kind?: MonsterKind; hitCd: number; dir?: number; species?: string; nonTamerHit?: boolean; hitsOnPlayer?: number; atkCd?: number };
 // A tamed pet. One can be out at a time; it follows you and fights.
 export type Pet = {
   id: string; species: string; level: number; exp: number; petPoints: number; kills: number; active: boolean;
@@ -97,6 +97,10 @@ export type GameState = {
   pets: Pet[];
   season: SeasonProgress;
   professions: Record<ProfessionId, ProfessionState>;
+  eggs: { boss: string; carried: number }[]; // boss eggs you carry (seconds carried through the boss's field)
+  eggsGot: string[]; // bosses whose egg you have had (one egg per boss)
+  fieldKills?: number; // kills this visit (a boss appears at BOSS_SUMMON_KILLS); not saved
+  bossTimer?: number; // seconds since this visit's boss appeared; not saved
   properties: Record<string, { rentFrom: number }>; // owned properties and when their unpaid rent started
   tamed: string[]; // species tamed at least once (their hidden condition is then shown)
   petPos?: { x: number; y: number }; // where the pet out is drawn (not saved)
@@ -135,7 +139,12 @@ export type GameEvent =
   | { type: "rent_collected"; coins: number }
   | { type: "property_bought"; id: string }
   | { type: "property_sold"; id: string; coins: number }
-  | { type: "bribe_caught"; coins: number };
+  | { type: "bribe_caught"; coins: number }
+  | { type: "boss_appeared"; name: string }
+  | { type: "boss_stomp"; hit: boolean }
+  | { type: "boss_defeated"; name: string }
+  | { type: "egg_found"; name: string }
+  | { type: "egg_hatched"; name: string };
 
 export const START = { x: 3.5 * TILE, y: 11 * TILE };
 
@@ -172,6 +181,8 @@ export function newState(name = "Adventurer"): GameState {
     pets: [],
     tamed: [],
     professions: newProfessions(),
+    eggs: [],
+    eggsGot: [],
     properties: {},
     season: newSeason(),
   };
@@ -227,7 +238,11 @@ export function spawnMonsters(zone = 0, active: ActiveQuest | null = null): Mons
   return out;
 }
 
-export const speciesById = (id: string | undefined) => SPECIES.find((x) => x.id === (id ?? "slime")) ?? SPECIES[0];
+export const speciesById = (id: string | undefined) => SPECIES.find((x) => x.id === (id ?? "slime")) ?? BOSSES.find((x) => x.id === id) ?? SPECIES[0];
+export const bossOfZone = (zone: number) => BOSSES.find((b) => b.zone === zone) ?? BOSSES[0];
+// Half width and half height: a boss is drawn and hit at BOSS_SCALE size.
+export const monW = (m: Monster) => MW * (m.kind === "boss" ? BOSS_SCALE : 1);
+export const monH = (m: Monster) => MH * (m.kind === "boss" ? BOSS_SCALE : 1);
 export const speciesOf = (m: Monster) => speciesById(m.species);
 
 export function tileAt(px: number, py: number, zone = 0): string {
@@ -431,7 +446,7 @@ function moveShots(s: GameState, dt: number, ev: GameEvent[], wall: (x: number, 
       if (sh.left <= 0 || wall(sh.x, sh.y)) { alive = false; break; }
       for (const m of s.monsters) {
         if (m.hp <= 0 || sh.hit.includes(m)) continue;
-        if (Math.abs(m.x - sh.x) < SHOT_HIT && Math.abs(m.y - sh.y) < SHOT_HIT + 6) {
+        if (Math.abs(m.x - sh.x) < SHOT_HIT + monW(m) - MW && Math.abs(m.y - sh.y) < SHOT_HIT + 6 + monH(m) - MH) {
           hitMonster(s, m, w!, ev); sh.hit.push(m);
           if (!sh.pierce) { alive = false; break; }
         }
@@ -533,13 +548,14 @@ function settle(s: GameState, ev: GameEvent[]) {
     if (p.hp === 1) checkHidden(s, ev, true);
     s.monsters = s.monsters.filter((m) => m.hp > 0);
     for (const dm of dead) {
+      bossKillCheck(s, dm, ev);
       const zm = 1 + s.zone; // placeholder: deeper zones pay more
       const sp = speciesOf(dm);
       const coins = sp.coins * zm + (hasStaff(s, "pet-keeper") ? PET_KEEPER_COINS : 0);
       ev.push({ type: "monster_killed", exp: sp.exp * zm, coins, name: sp.name });
       gain(s, sp.exp * zm, coins, ev);
       seasonCount(s, "kills", ev);
-      petGain(s, sp.exp * zm, dm.kind === "special" || dm.kind === "exam", ev);
+      petGain(s, sp.exp * zm, dm.kind === "special" || dm.kind === "exam" || dm.kind === "boss", ev);
       progressQuest(s, dm, ev);
       if (s.flags.questTaken && !s.flags.questDone) {
         s.flags.questDone = true;
@@ -563,6 +579,7 @@ export function enterField(s: GameState, ev: GameEvent[] = []) {
   s.mode = "field";
   s.player.x = FIELD_START.x; s.player.y = FIELD_START.y; s.player.vy = 0; s.player.onGround = true;
   s.monsters = spawnMonsters(s.zone, s.active); s.shots = []; s.petPos = undefined;
+  s.fieldKills = 0; s.bossTimer = undefined;
   ev.push({ type: "zone_changed", zone: s.zone });
 }
 export function leaveField(s: GameState) {
@@ -610,7 +627,7 @@ function stepField(s: GameState, input: Input, dt: number, ev: GameEvent[]) {
       if (w.shot) { fire(s, w, p.x, p.y - 4, p.facing.x >= 0 ? 1 : -1, 0); continue; }
       for (const m of s.monsters) {
         const ahead = (m.x - p.x) * p.facing.x;
-        if (ahead >= -12 && ahead <= w.range + MW && Math.abs(m.y - p.y) < 26) hitMonster(s, m, w, ev);
+        if (ahead >= -12 && ahead <= w.range + monW(m) && Math.abs(m.y - p.y) < 26 + monH(m) - MH) hitMonster(s, m, w, ev);
       }
     }
   }
@@ -628,13 +645,16 @@ function stepField(s: GameState, input: Input, dt: number, ev: GameEvent[]) {
       const base = MONSTER.speed * speciesOf(m).speedMult;
       const speed = chase ? base : base * 0.5;
       const mx = m.x + m.dir * speed * dt;
-      const edge = mx + m.dir * MW;
-      const groundAhead = isFloor(tileAtPx(z, edge, m.y + MH + 2));
+      const edge = mx + m.dir * monW(m);
+      const groundAhead = isFloor(tileAtPx(z, edge, m.y + monH(m) + 2));
       const wall = tileAtPx(z, edge, m.y) === "#";
       if (groundAhead && !wall) m.x = mx; else if (!chase) m.dir = -m.dir;
     }
-    if (m.hitCd === 0 && p.invuln === 0 && Math.abs(dxp) < PW + MW - 2 && Math.abs(dyp) < PH + MH - 4) monsterHitsPlayer(s, m, ev);
+    if (m.hitCd === 0 && p.invuln === 0 && Math.abs(dxp) < PW + monW(m) - 2 && Math.abs(dyp) < PH + monH(m) - 4) monsterHitsPlayer(s, m, ev);
+    if (m.kind === "boss") bossStomp(s, m, dt, ev);
   }
+  if (s.monsters.some((m) => m.kind === "boss")) s.bossTimer = (s.bossTimer ?? 0) + dt;
+  carryEggs(s, dt, ev);
   settle(s, ev);
 }
 
@@ -1129,3 +1149,58 @@ export function bribe(s: GameState): GameEvent[] {
   earnTitle(s, "hidden-bought-and-paid-for", ev);
   return ev;
 }
+
+// ---- bosses and boss eggs (slice 24) ----
+export function spawnBoss(s: GameState, ev: GameEvent[]) {
+  const b = bossOfZone(s.zone), z = ZONES[s.zone] ?? ZONES[0];
+  const hp = Math.round(MONSTER.hp * z.hpMult * b.hpMult);
+  const x = Math.min(FIELD_PX_W - 3 * FTILE, Math.max(s.player.x + 220, 12 * FTILE));
+  s.monsters.push({ x, y: GROUND_TOP - MH * BOSS_SCALE, hp, maxHp: hp, kind: "boss", hitCd: 0, dir: -1, species: b.id, atkCd: BOSS_STOMP_SECONDS });
+  s.bossTimer = 0;
+  ev.push({ type: "boss_appeared", name: b.name });
+}
+function bossKillCheck(s: GameState, dm: Monster, ev: GameEvent[]) {
+  if (dm.kind === "boss") {
+    const b = bossOfZone(s.zone);
+    ev.push({ type: "boss_defeated", name: b.name });
+    if ((s.bossTimer ?? Infinity) <= BOSS_EGG_SECONDS && !s.eggsGot.includes(b.id)) {
+      s.eggsGot.push(b.id); s.eggs.push({ boss: b.id, carried: 0 });
+      ev.push({ type: "egg_found", name: b.egg });
+    }
+    s.fieldKills = 0; s.bossTimer = undefined;
+    return;
+  }
+  if (s.mode !== "field" || s.monsters.some((m) => m.kind === "boss" && m.hp > 0)) return;
+  s.fieldKills = (s.fieldKills ?? 0) + 1;
+  if (s.fieldKills >= BOSS_SUMMON_KILLS) { s.fieldKills = 0; spawnBoss(s, ev); }
+}
+// Every few seconds the boss stomps. It hurts if you are on the ground nearby; jump to dodge.
+function bossStomp(s: GameState, m: Monster, dt: number, ev: GameEvent[]) {
+  m.atkCd = Math.max(0, (m.atkCd ?? BOSS_STOMP_SECONDS) - dt);
+  const p = s.player;
+  if (m.atkCd > 0 || Math.abs(p.x - m.x) > BOSS_STOMP_RANGE) return;
+  m.atkCd = BOSS_STOMP_SECONDS;
+  const hit = !!p.onGround && p.invuln === 0;
+  if (hit) { p.hp -= speciesOf(m).damage; p.invuln = 0.6; s.stats.lastHitBy = m.species ?? null; }
+  ev.push({ type: "boss_stomp", hit });
+}
+// Eggs count time only while you are in their boss's field. They hatch once your Tamer mastery is high enough.
+function carryEggs(s: GameState, dt: number, ev: GameEvent[]) {
+  for (const egg of [...s.eggs]) {
+    const b = BOSSES.find((x) => x.id === egg.boss);
+    if (!b || b.zone !== s.zone) continue;
+    egg.carried = Math.min(EGG_HATCH_SECONDS, egg.carried + dt);
+    if (egg.carried < EGG_HATCH_SECONDS || s.masteries.tamer.level < EGG_TAMING_LEVEL || s.pets.length >= PET_LIMIT) continue;
+    s.eggs = s.eggs.filter((e) => e !== egg);
+    const pet: Pet = { id: `pet-${Date.now().toString(36)}-${s.pets.length}`, species: b.id, level: 1, exp: 0, petPoints: 0, kills: 0, active: false, base: b.damage, cap: b.damage * PET_CAP_MULT };
+    s.pets.push(pet);
+    if (!activePet(s)) pet.active = true;
+    ev.push({ type: "egg_hatched", name: b.name });
+  }
+}
+export const eggHatchNote = (s: GameState, egg: { boss: string; carried: number }) => {
+  const b = BOSSES.find((x) => x.id === egg.boss)!;
+  const zone = ZONES[b.zone]?.name ?? "its field";
+  if (egg.carried >= EGG_HATCH_SECONDS) return `Ready to hatch once your Tamer mastery is level ${EGG_TAMING_LEVEL} and you have room for a pet. Visit ${zone}.`;
+  return `Carry it through ${zone}: ${Math.floor(egg.carried / 60)} of ${EGG_HATCH_SECONDS / 60} minutes.`;
+};

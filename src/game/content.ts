@@ -370,3 +370,24 @@ export const bribeCost = (rankIndex: number) => 25 * 2 ** rankIndex; // F to E 2
 export const BRIBE_CAUGHT_CHANCE = 0.25;
 export const BRIBE_DISCOUNT = 0.2; // with Caught Red-Handed equipped
 export const BOUGHT_TITLE_COINS = 1; // with Bought and Paid For equipped
+
+// ---- Slice 24 (bosses and boss eggs) ----
+// Samuel asked for bosses and boss eggs (his old pet design). One boss per field. The bosses, their names, looks and numbers
+// are Claude's picks. A boss appears after BOSS_SUMMON_KILLS kills in one visit to a field. It stomps the ground every few
+// seconds: jump to dodge. From the old design: beat a boss within 5 minutes of it appearing to get its egg (once per boss);
+// the egg hatches after you carry it through the boss's own field for 10 minutes in total, if your Tamer mastery is level 2.
+// The old boss pet stats (10% to 50% of the real boss) were for much bigger numbers, so a boss pet here starts at the boss's
+// own bite and can grow to 5 times it, like any pet (DRAFT).
+export type Boss = Species & { zone: number; look: string; egg: string };
+export const BOSSES: Boss[] = [
+  { id: "boss-coo", name: "King Coo", zone: 0, look: "slime", hpMult: 10, damage: 2, speedMult: 0.6, exp: 30, coins: 10, egg: "King Coo's Egg" },
+  { id: "boss-gloom", name: "Mother Gloom", zone: 1, look: "cave-bat", hpMult: 10, damage: 3, speedMult: 0.8, exp: 40, coins: 12, egg: "Mother Gloom's Egg" },
+  { id: "boss-monarch", name: "The Rotten Monarch", zone: 2, look: "apple", hpMult: 10, damage: 4, speedMult: 0.5, exp: 50, coins: 15, egg: "The Rotten Monarch's Seed" },
+];
+export const BOSS_SUMMON_KILLS = 10;
+export const BOSS_STOMP_SECONDS = 4;
+export const BOSS_STOMP_RANGE = 90;
+export const BOSS_SCALE = 2;
+export const BOSS_EGG_SECONDS = 5 * 60;
+export const EGG_HATCH_SECONDS = 10 * 60;
+export const EGG_TAMING_LEVEL = 2;

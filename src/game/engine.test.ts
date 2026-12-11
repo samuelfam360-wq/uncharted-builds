@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bribe, bribePrice, canBribe, workShift, profPay, profWait, rentDue, collectRent, buyProperty, sellProperty, combinedSkillName, setClock, seasonIdAt, applySeasonClaim, heartsOf, traitSlots, knownTraits, activeTraits, learnTrait, toggleTrait, canBreed, breedPets, petName, petMult, tryTame, setPetOut, activePet, petDamage, tameHint, spawnMonsters, availableRankQuests, activeRankQuest, skillPower, weaponDamage, loseLevelRoll, setRandom, rankQuestKills, enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
+import { spawnBoss, bribe, bribePrice, canBribe, workShift, profPay, profWait, rentDue, collectRent, buyProperty, sellProperty, combinedSkillName, setClock, seasonIdAt, applySeasonClaim, heartsOf, traitSlots, knownTraits, activeTraits, learnTrait, toggleTrait, canBreed, breedPets, petName, petMult, tryTame, setPetOut, activePet, petDamage, tameHint, spawnMonsters, availableRankQuests, activeRankQuest, skillPower, weaponDamage, loseLevelRoll, setRandom, rankQuestKills, enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
 import { migrate } from "./save";
 import { JUNK_WEAPONS, MASTERY_TITLE_LEVEL, masteryXpNeeded, MASTERIES, SKILLS, ALLIES, MERGES, mergeTitleName, SEASONAL_TITLES } from "./content";
 import { FTILE, GROUND_TOP, MH, PH } from "./field";
@@ -829,5 +829,49 @@ describe("slice 23: rank bribery", () => {
     const s = newState(); s.titles.push("hidden-bought-and-paid-for"); equipTitle(s, "hidden-bought-and-paid-for");
     expect(workShift(s, "blacksmith")[0]).toMatchObject({ coins: 7 });
     now += 1; setClock(Date.now);
+  });
+});
+
+describe("slice 24: bosses and boss eggs", () => {
+  const fieldWith = () => {
+    const s = newState(); enterField(s); s.player.y = GROUND_TOP - PH; s.player.onGround = true;
+    s.monsters = []; return s;
+  };
+  it("a boss appears after 10 kills in a visit and stomps players on the ground", () => {
+    const s = fieldWith();
+    const ev: ReturnType<typeof step> = [];
+    for (let i = 0; i < 10; i++) { s.monsters = [{ x: 400, y: GROUND_TOP - MH, hp: 0, maxHp: 6, kind: "normal", hitCd: 0, species: "slime" }]; ev.push(...step(s, { dx: 0, dy: 0, attack: false }, 0.01)); }
+    expect(ev.some((e) => e.type === "boss_appeared")).toBe(true);
+    const boss = s.monsters.find((m) => m.kind === "boss")!;
+    expect(boss.species).toBe("boss-coo"); expect(boss.maxHp).toBe(60);
+    boss.x = s.player.x + 40; boss.atkCd = 0.005; s.player.invuln = 0; s.player.hp = 10;
+    const ev2 = step(s, { dx: 0, dy: 0, attack: false }, 0.01);
+    expect(ev2.find((e) => e.type === "boss_stomp")).toMatchObject({ hit: true });
+    expect(s.player.hp).toBeLessThanOrEqual(8);
+  });
+  it("beating a boss in time gives its egg once, and the egg hatches in its field", () => {
+    const s = fieldWith(); const ev: ReturnType<typeof step> = [];
+    spawnBoss(s, ev);
+    s.monsters[0].hp = 0;
+    const ev2 = step(s, { dx: 0, dy: 0, attack: false }, 0.01);
+    expect(ev2.some((e) => e.type === "boss_defeated")).toBe(true);
+    expect(ev2.find((e) => e.type === "egg_found")).toMatchObject({ name: "King Coo's Egg" });
+    expect(s.eggs).toHaveLength(1);
+    spawnBoss(s, ev); s.monsters = s.monsters.filter((m) => m.kind === "boss"); s.monsters[0].hp = 0;
+    expect(step(s, { dx: 0, dy: 0, attack: false }, 0.01).some((e) => e.type === "egg_found")).toBe(false); // once per boss
+    s.monsters = [];
+    s.masteries.tamer.level = 2;
+    let hatched = false;
+    for (let i = 0; i < 601 && !hatched; i++) hatched = step(s, { dx: 0, dy: 0, attack: false }, 1).some((e) => e.type === "egg_hatched");
+    expect(hatched).toBe(true);
+    expect(s.pets[0].species).toBe("boss-coo"); expect(petName(s.pets[0])).toBe("King Coo");
+    expect(petDamage(s.pets[0])).toBeGreaterThanOrEqual(2);
+  });
+  it("a slow boss fight gives no egg, and old saves get empty egg lists", () => {
+    const s = fieldWith(); const ev: ReturnType<typeof step> = [];
+    spawnBoss(s, ev); s.bossTimer = 301; s.monsters[0].hp = 0;
+    expect(step(s, { dx: 0, dy: 0, attack: false }, 0.01).some((e) => e.type === "egg_found")).toBe(false);
+    const old = JSON.parse(JSON.stringify(newState())); delete old.eggs; delete old.eggsGot;
+    expect(migrate(old).eggs).toEqual([]);
   });
 });
