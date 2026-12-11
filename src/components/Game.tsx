@@ -17,6 +17,11 @@ import { FIELDS, FIELD_PX_W, FIELD_H, FTILE, GROUND_TOP, fieldTile } from "@/gam
 
 const W = MAP_W * TILE, H = MAP_H * TILE;
 
+type TouchMode = "auto" | "on" | "off";
+const TOUCH_PREF = "guild-master-touch";
+const TOUCH_NEXT: Record<TouchMode, TouchMode> = { auto: "on", on: "off", off: "auto" };
+const TOUCH_LABEL: Record<TouchMode, string> = { auto: "auto (touch screens)", on: "always on", off: "off" };
+
 type Panel = null | { kind: Spot } | { kind: "msg"; text: string } | { kind: "masteries" } | { kind: "titles" } | { kind: "skills" } | { kind: "pets" } | { kind: "jobs" };
 
 export default function Game() {
@@ -38,6 +43,8 @@ export default function Game() {
 
   const setPanel = useCallback((p: Panel) => { if (p && !panelRef.current) sfx("menu"); panelRef.current = p; setPanelState(p); }, []);
   const [sound, setSound] = useState({ sound: true, music: true });
+  const [touchMode, setTouchMode] = useState<TouchMode>("auto");
+  const knobRef = useRef<HTMLDivElement>(null);
   const say = useCallback((t: string) => {
     setToast(t);
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -50,6 +57,7 @@ export default function Game() {
   useEffect(() => {
     stateRef.current = loadState();
     setSound(loadPrefs());
+    try { const t = localStorage.getItem(TOUCH_PREF); if (t === "on" || t === "off" || t === "auto") setTouchMode(t); } catch { /* private mode */ }
     logAction("session_start");
     const wake = () => unlockAudio();
     window.addEventListener("pointerdown", wake);
@@ -164,10 +172,12 @@ export default function Game() {
   const bar = skillBar(s);
 
   const joy = (e: React.PointerEvent<HTMLDivElement>, end = false) => {
-    if (end) { touch.current.dx = 0; touch.current.dy = 0; return; }
+    const knob = knobRef.current;
+    if (end) { touch.current.dx = 0; touch.current.dy = 0; if (knob) knob.style.transform = "translate(-50%, -50%)"; return; }
     const r = e.currentTarget.getBoundingClientRect();
     const x = (e.clientX - (r.left + r.width / 2)) / (r.width / 2), y = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
     const l = Math.hypot(x, y) || 1;
+    if (knob) { const k = Math.min(1, l) / l * (r.width / 2 - 20); knob.style.transform = `translate(calc(-50% + ${x * k}px), calc(-50% + ${y * k}px))`; }
     touch.current.dx = Math.abs(x) < 0.2 ? 0 : x / Math.max(l, 1);
     touch.current.dy = Math.abs(y) < 0.2 ? 0 : y / Math.max(l, 1);
   };
@@ -211,17 +221,19 @@ export default function Game() {
         )}
         {panel && <PanelView panel={panel} s={s} step={testStep} setStep={setTestStep} close={() => setPanel(null)} commit={commit} say={say} openMsg={(t) => setPanel({ kind: "msg", text: t })} />}
       </div>
-      <div className="flex items-end justify-between sm:hidden">
+      <div className={`touch-pad items-end justify-between ${touchMode === "on" ? "flex" : touchMode === "off" ? "hidden" : "hidden pointer-coarse:flex"}`}>
         <div
-          className="h-28 w-28 touch-none rounded-full bg-panel-2"
+          className="relative h-28 w-28 shrink-0 touch-none rounded-full border-2 border-line bg-panel-2"
           onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); joy(e); }}
           onPointerMove={(e) => e.buttons && joy(e)}
           onPointerUp={(e) => joy(e, true)}
           onPointerCancel={(e) => joy(e, true)}
-        />
+        >
+          <div ref={knobRef} className="pointer-events-none absolute left-1/2 top-1/2 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-line text-[10px] text-muted">Move</div>
+        </div>
         <div className="flex gap-3">
-          <button onClick={interact} className="h-16 w-16 rounded-full bg-panel-2 text-sm">Use</button>
-          {s.mode === "field" && hasTamerWeapon(s) && <button onClick={() => tameRef.current()} className="h-16 w-16 rounded-full bg-panel-2 text-sm">Tame</button>}
+          <button onClick={interact} className="h-16 w-16 touch-manipulation rounded-full bg-panel-2 text-sm">Use</button>
+          {s.mode === "field" && hasTamerWeapon(s) && <button onClick={() => tameRef.current()} className="h-16 w-16 touch-manipulation rounded-full bg-panel-2 text-sm">Tame</button>}
           <button
             className="h-16 w-16 touch-none rounded-full bg-panel-2 text-sm"
             onPointerDown={() => (touch.current.jump = true)}
@@ -246,6 +258,7 @@ export default function Game() {
       <div className="flex flex-wrap gap-2 text-xs">
         <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { setPrefs({ sound: !getPrefs().sound }); setSound(getPrefs()); }}>Sound: {sound.sound ? "on" : "off"}</button>
         <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { setPrefs({ music: !getPrefs().music }); setSound(getPrefs()); }}>Music: {sound.music ? "on" : "off"}</button>
+        <button className="rounded bg-panel-2 px-2 py-1" onClick={() => { const n = TOUCH_NEXT[touchMode]; setTouchMode(n); try { localStorage.setItem(TOUCH_PREF, n); } catch { /* private mode */ } }}>Touch controls: {TOUCH_LABEL[touchMode]}</button>
       </div>
     </div>
   );
