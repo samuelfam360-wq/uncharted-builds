@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, RANK_QUEST, SEAL_TEXT, SEALED_DOOR_TEXT, HOLOGRAM_INTRO, PREVIEW_MORE, TIPS, ALLIES, allyRankCost, WIN_TEXT, RANK_NAMES, HIDDEN_TITLES, STAFF, STAFF_EFFECTS, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
+import { APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, SEAL_TEXT, SEALED_DOOR_TEXT, HOLOGRAM_INTRO, PREVIEW_MORE, TIPS, ALLIES, allyRankCost, WIN_TEXT, RANK_NAMES, HIDDEN_TITLES, STAFF, STAFF_EFFECTS, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
 import {
-  GRIDS, MAP_H, MAP_W, SPOT_LABEL, TILE, addTip, allyRankUp, canAllyRankUp, canEnterZone, canFreeMaster, freeMaster, winChecks, canHire, cancelQuest, mergePreview, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, rankQuestKills, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
+  GRIDS, MAP_H, MAP_W, SPOT_LABEL, TILE, addTip, allyRankUp, canAllyRankUp, canEnterZone, canFreeMaster, freeMaster, winChecks, canHire, cancelQuest, mergePreview, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, rankQuestKills, activeRankQuest, availableRankQuests, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
   type GameEvent, type GameState, type Spot,
 } from "@/game/engine";
 import { loadState, logAction, resetSave, saveState } from "@/game/save";
@@ -72,7 +72,7 @@ export default function Game() {
     const handle = (events: GameEvent[]) => {
       for (const e of events) {
         logAction(e.type, "type" in e ? { ...e } : undefined);
-        if (e.type === "monster_killed") { say(`Defeated ${MONSTER.name}: +${e.exp} EXP, +${e.coins} coin`); respawnAt = performance.now() + 4000; }
+        if (e.type === "monster_killed") { say(`Defeated ${e.name ?? MONSTER.name}: +${e.exp} EXP, +${e.coins} coin`); respawnAt = performance.now() + 4000; }
         if (e.type === "level_up") say(`Level up! Level ${e.level}`);
         if (e.type === "mastery_level_up") say(`${MASTERIES.find((m) => m.id === e.mastery)?.name} mastery level ${e.level}`);
         if (e.type === "title_earned") say(`New title: ${titleName(e.id)}`);
@@ -235,7 +235,7 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }:
     const base = SKILLS.filter((k) => s.skills[k.id]);
     const pick = st > 0 ? base[st - 1] : null;
     return (
-      <div className={box}><b>Skills</b> <span className="text-muted">(unlock at mastery level 3 [PLACEHOLDER]; grow by use up to level {SKILL_CAP}; keys 1-8 cast skills of your equipped weapons plus combined skills)</span>
+      <div className={box}><b>Skills</b> <span className="text-muted">(unlock at mastery levels 3 and 15 [PLACEHOLDER]; grow by use up to level {SKILL_CAP}; keys 1-8 cast skills of your equipped weapons plus combined skills)</span>
         {base.length === 0 && <p className="mt-2">No skills yet. Reach mastery level 3 in a weapon.</p>}
         {base.map((k) => <div key={k.id} className="mt-1 flex justify-between rounded bg-panel-2 px-2 py-1"><span>{k.name}</span><span>Lv {s.skills[k.id].level}/{SKILL_CAP} ({s.skills[k.id].xp}/{skillXpNeeded(s.skills[k.id].level)})</span></div>)}
         {s.combined.map((c) => <div key={c.id} className="mt-1 flex justify-between rounded bg-panel-2 px-2 py-1"><span>{c.name}</span><span>Lv {s.skills[c.id]?.level ?? 1}/{SKILL_CAP}</span></div>)}
@@ -428,15 +428,17 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }:
 function RankSection({ s, commit, say, openMsg, btn }: { s: GameState; commit: () => void; say: (t: string) => void; openMsg: (t: string) => void; btn: string }) {
   const last = s.rank >= RANKS.length - 1;
   const req = rankReq(s.rank);
-  const take = (type: "rank" | "special" | "exam") => { if (startQuest(s, type)) { logAction("rank_task_taken", { type }); commit(); say("Task taken. Go through the east door to the field."); } };
+  const take = (type: "rank" | "special" | "exam", questId?: string) => { if (startQuest(s, type, questId)) { logAction("rank_task_taken", { type, ...(questId ? { questId } : {}) }); commit(); say("Task taken. Go through the east door to the field."); } };
   return (
     <div className="mt-4 border-t border-line pt-2">
       <b>Rank {RANKS[s.rank]}</b>{last ? " (top rank)" : ` → ${RANKS[s.rank + 1]}`}
       {!last && <p className="mt-1">Needs {req.quests} rank quests ({s.rankProgress.quests} done), the special quest ({s.rankProgress.special ? "done" : "not done"}) and the exam ({s.rankProgress.exam ? "passed" : "not passed"}).</p>}
-      {s.active && <p className="mt-1">Active: {s.active.type === "rank" ? RANK_QUEST.title : s.active.type === "special" ? SPECIAL_QUEST.title : EXAM.title}. <button className="underline" onClick={() => { cancelQuest(s); commit(); }}>Cancel</button></p>}
+      {s.active && <p className="mt-1">Active: {s.active.type === "rank" ? activeRankQuest(s).title : s.active.type === "special" ? SPECIAL_QUEST.title : EXAM.title}. <button className="underline" onClick={() => { cancelQuest(s); commit(); }}>Cancel</button></p>}
       {!last && !s.active && (
         <>
-          <button className={btn} onClick={() => take("rank")}>{RANK_QUEST.title}: Defeat {rankQuestKills(s)} monsters.</button>
+          {availableRankQuests(s).map((q) => (
+            <button key={q.id} className={btn} onClick={() => take("rank", q.id)}>{q.title}: Defeat {rankQuestKills(s, q.id)} {q.target} {q.where}.{q.id !== "pest-control" ? " [DRAFT]" : ""}</button>
+          ))}
           {!s.rankProgress.special && <button className={btn} onClick={() => take("special")}>{SPECIAL_QUEST.title}: {SPECIAL_QUEST.text}</button>}
           {!s.rankProgress.exam && <button className={btn} onClick={() => take("exam")}>{EXAM.title}: {EXAM.text}</button>}
         </>
@@ -464,7 +466,7 @@ function drawField(ctx: CanvasRenderingContext2D, s: GameState) {
   drawGuildDoor(ctx, GROUND_TOP);
   const t = performance.now() / 1000;
   for (const m of s.monsters) {
-    drawMonster(ctx, m.x, m.y, m.kind ?? "normal", t);
+    drawMonster(ctx, m.x, m.y, m.kind ?? "normal", t, m.species);
     ctx.fillStyle = "#400"; ctx.fillRect(m.x - 10, m.y - 24, 20, 3);
     ctx.fillStyle = "#6c6"; ctx.fillRect(m.x - 10, m.y - 24, 20 * Math.max(0, m.hp) / (m.maxHp ?? MONSTER.hp), 3);
   }
@@ -492,7 +494,7 @@ function draw(ctx: CanvasRenderingContext2D, s: GameState) {
     ctx.fillRect(0, 0, W, H);
   }
   for (const m of s.monsters) {
-    drawMonster(ctx, m.x, m.y, m.kind ?? "normal", performance.now() / 1000);
+    drawMonster(ctx, m.x, m.y, m.kind ?? "normal", performance.now() / 1000, m.species);
     ctx.fillStyle = "#400"; ctx.fillRect(m.x - 10, m.y - 22, 20, 3);
     ctx.fillStyle = "#6c6"; ctx.fillRect(m.x - 10, m.y - 22, 20 * Math.max(0, m.hp) / (m.maxHp ?? MONSTER.hp), 3);
   }

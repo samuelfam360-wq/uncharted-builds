@@ -1,4 +1,4 @@
-import { SKILLS, SKILL_UNLOCK_MASTERY } from "./content";
+import { SKILLS } from "./content";
 import { initAllies, newMasteries, newState, newStats, type GameState } from "./engine";
 
 const SAVE_KEY = "gm-save-v1";
@@ -35,7 +35,7 @@ export function migrate(raw: unknown): GameState {
   delete (out.flags as { weaponId?: unknown }).weaponId;
   out.skills = s.skills ?? {};
   // saves from before skills existed: unlock the skill of every mastery already at the unlock level
-  for (const sk of SKILLS) if (out.masteries[sk.mastery].level >= SKILL_UNLOCK_MASTERY && !out.skills[sk.id]) out.skills[sk.id] = { level: 1, xp: 0 };
+  for (const sk of SKILLS) if (out.masteries[sk.mastery].level >= sk.unlockAt && !out.skills[sk.id]) out.skills[sk.id] = { level: 1, xp: 0 };
   out.combined = s.combined ?? [];
   out.skillCds = {};
   out.zone = s.zone ?? 0;
