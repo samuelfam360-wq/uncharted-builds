@@ -83,3 +83,13 @@ body {
 .game-ui button:hover:not(:disabled) { border-color: var(--color-gold); }
 .game-ui button:active:not(:disabled) { transform: translateY(1px); box-shadow: none; }
 .game-ui .bg-panel { border: 2px solid var(--color-line); }
+
+/* Slice 26: phones and tablets. No long-press menus or double-tap zoom on the controls. */
+.game-ui { -webkit-touch-callout: none; }
+.game-ui .touch-pad button { touch-action: manipulation; }
+/* Phones held sideways: keep the whole field on screen and float the controls over the sides. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .game-ui canvas { max-height: 86vh; width: auto; margin-inline: auto; display: block; }
+  .game-ui .touch-pad { position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 20; pointer-events: none; }
+  .game-ui .touch-pad > * { pointer-events: auto; }
+}
