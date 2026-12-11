@@ -1,5 +1,5 @@
 import { FIELD_PX_W, FIELD_START, FIELD_SPEED, FTILE, GRAVITY, GROUND_TOP, JUMP_V, MAX_FALL, MH, MW, PH, PW, SPAWN_COLS, SPECIAL_COL, isFloor, tileAtPx } from "./field";
-import { SEASON_MONTHS, SEASONAL_TITLES, type SeasonStat, BOND_HEARTS, BOND_PER_HEART, BOND_GAIN, TRAIT_COST, TRAIT_SLOT_HEARTS, BREED_LEVEL, BREED_TAMING_LEVEL, PET_TRAITS, LEARNABLE_TRAITS, SPECIES_TRAIT, TAME_HP_SHARE, TAME_REACH, PET_LEVEL_CAP, PET_ATTACK_SECONDS, PET_POINTS, PET_CAP_MULT, PET_RANGE, PET_LIMIT, petExpNeeded, TAME_CONDITIONS, RANK_QUESTS, SPECIES, ZONE_SPECIES, SKILL2_DAMAGE_MULT, HIDDEN_TITLES, SLIME_MERCY_DEATHS, SLIME_MERCY_MISS, LAST_BREATH_DAMAGE, JUNK_CONNOISSEUR_DAMAGE, LEVEL_LOSS_CHANCE, ACCOUNTANT_MULT, BOARD_MANAGER_COINS, COOK_MAX_HP, FRONT_DESK_KILL_CUT, PET_KEEPER_COINS, ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SKILL_DAMAGE_MULT, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
+import { SEASON_MONTHS, SEASONAL_TITLES, type SeasonStat, BOND_HEARTS, BOND_PER_HEART, BOND_GAIN, TRAIT_COST, TRAIT_SLOT_HEARTS, BREED_LEVEL, BREED_TAMING_LEVEL, PET_TRAITS, LEARNABLE_TRAITS, SPECIES_TRAIT, TAME_HP_SHARE, TAME_REACH, PET_LEVEL_CAP, PET_ATTACK_SECONDS, PET_POINTS, PET_CAP_MULT, PET_RANGE, PET_LIMIT, petExpNeeded, TAME_CONDITIONS, RANK_QUESTS, SPECIES, ZONE_SPECIES, SKILL_TIER_DAMAGE, SKILL_TIER_RANGE, HIDDEN_TITLES, SLIME_MERCY_DEATHS, SLIME_MERCY_MISS, LAST_BREATH_DAMAGE, JUNK_CONNOISSEUR_DAMAGE, LEVEL_LOSS_CHANCE, ACCOUNTANT_MULT, BOARD_MANAGER_COINS, COOK_MAX_HP, FRONT_DESK_KILL_CUT, PET_KEEPER_COINS, ALLIES, allyRankCost, FUNDS_PER_QUEST, WIN_FUNDS, WIN_RANK, PREVIEW_MAX_EXAMPLES, TIPS, HEALER_ID, STAFF, EXAM_DAMAGE, EXAM_HP_MULT, RANKS, SEAL_RANK, SPECIAL_HP_MULT, ZONES, rankReq, BASIC_TITLES, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, MERGE_TITLE_BONUS_HP, SKILLS, SKILL_BONUS_PER_LEVEL, SKILL_CAP, SKILL_COOLDOWN, SLOT_UNLOCK_LEVELS, mergeTitleName, skillXpNeeded, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MONSTER, TITLE_BONUS_HP, TRIAL_QUEST, masteryXpNeeded, type MasteryId, type Weapon } from "./content";
 
 export const TILE = 32;
 export const MAP_W = 20;
@@ -287,8 +287,8 @@ function baseSkillPower(s: GameState, skillId: string): { damage: number; range:
   const sk = SKILLS.find((x) => x.id === skillId)!;
   const w = JUNK_WEAPONS.find((x) => x.mastery === sk.mastery)!;
   const lvl = s.skills[skillId]?.level ?? 1;
-  const mult = sk.tier === 2 ? SKILL2_DAMAGE_MULT : SKILL_DAMAGE_MULT;
-  return { damage: Math.max(1, Math.round(w.damage * mult * (1 + SKILL_BONUS_PER_LEVEL * (lvl - 1)))), range: w.range * (sk.tier === 2 ? 1.5 : 1.2) };
+  const mult = SKILL_TIER_DAMAGE[sk.tier];
+  return { damage: Math.max(1, Math.round(w.damage * mult * (1 + SKILL_BONUS_PER_LEVEL * (lvl - 1)))), range: w.range * SKILL_TIER_RANGE[sk.tier] };
 }
 
 export function skillPower(s: GameState, id: string): { damage: number; range: number } | null {
@@ -302,14 +302,21 @@ export function skillPower(s: GameState, id: string): { damage: number; range: n
   return SKILLS.some((x) => x.id === id) ? baseSkillPower(s, id) : null;
 }
 
+// Slice 21: a combined skill is named from its parts: the first word of one and the last word of the other
+// ("Rising Slash" + "Ember Flick" = "Rising Flick"). If that clashes with a real skill, both names are shown.
+export function combinedSkillName(parts: [string, string]): string {
+  const [a, b] = parts.map((x) => SKILLS.find((k) => k.id === x)?.name ?? x);
+  const mix = `${a.split(" ")[0]} ${b.split(" ").slice(-1)[0]}`;
+  return SKILLS.some((k) => k.name === mix) || mix === `${a} ${b}` ? `${a} + ${b}` : mix;
+}
+
 // Combine two UNLOCKED base skills into a new skill. Originals are kept. Each pair can be combined once.
 export function combineSkills(s: GameState, a: string, b: string): Combined | null {
   if (a === b || !SKILLS.some((x) => x.id === a) || !SKILLS.some((x) => x.id === b) || !s.skills[a] || !s.skills[b]) return null;
   const [p, q] = [a, b].sort() as [string, string];
   const id = `combo-${p}+${q}`;
   if (s.combined.some((c) => c.id === id)) return null;
-  const nameOf = (x: string) => SKILLS.find((k) => k.id === x)!.name;
-  const c: Combined = { id, name: `[PLACEHOLDER combined skill: ${nameOf(p)} + ${nameOf(q)}]`, parts: [p, q] };
+  const c: Combined = { id, name: combinedSkillName([p, q]), parts: [p, q] };
   s.combined.push(c);
   s.skills[id] = { level: 1, xp: 0 };
   return c;

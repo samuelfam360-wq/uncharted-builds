@@ -290,7 +290,7 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }:
     const base = SKILLS.filter((k) => s.skills[k.id]);
     const pick = st > 0 ? base[st - 1] : null;
     return (
-      <div className={box}><b>Skills</b> <span className="text-muted">(unlock at mastery levels 3 and 15 [PLACEHOLDER]; grow by use up to level {SKILL_CAP}; keys 1-8 cast skills of your equipped weapons plus combined skills)</span>
+      <div className={box}><b>Skills</b> <span className="text-muted">(4 per mastery, unlocking at mastery levels 3, 15, 30 and 45 [PLACEHOLDER levels]; grow by use up to level {SKILL_CAP}; keys 1-8 cast skills of your equipped weapons plus combined skills)</span>
         {base.length === 0 && <p className="mt-2">No skills yet. Reach mastery level 3 in a weapon.</p>}
         {base.map((k) => <div key={k.id} className="mt-1 flex justify-between rounded bg-panel-2 px-2 py-1"><span>{k.name}</span><span>Lv {s.skills[k.id].level}/{SKILL_CAP} ({s.skills[k.id].xp}/{skillXpNeeded(s.skills[k.id].level)})</span></div>)}
         {s.combined.map((c) => <div key={c.id} className="mt-1 flex justify-between rounded bg-panel-2 px-2 py-1"><span>{c.name}</span><span>Lv {s.skills[c.id]?.level ?? 1}/{SKILL_CAP}</span></div>)}

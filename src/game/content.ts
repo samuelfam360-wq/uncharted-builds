@@ -87,16 +87,31 @@ export const SKILL_DAMAGE_MULT = 2; // placeholder
 export const SKILL_COOLDOWN = 3; // placeholder seconds
 export const SKILL_BONUS_PER_LEVEL = 0.1; // placeholder: +10% damage per skill level
 
-export type Skill = { id: string; name: string; mastery: MasteryId; unlockAt: number; tier: 1 | 2 };
-const SKILL_NAMES: Record<MasteryId, string> = { sword: "Wild Slash", staff: "Spark", dagger: "Back Poke", arrow: "Lucky Shot", holy: "Minor Blessing", strength: "Heavy Punch", shield: "Stubborn Stance", hammer: "Big Whack", gun: "Pew", tamer: "Treat Throw" };
-// Slice 14 DRAFT: a second, stronger skill per mastery. Names, unlock level and power are PLACEHOLDERS.
+export type SkillTier = 1 | 2 | 3 | 4;
+export type Skill = { id: string; name: string; mastery: MasteryId; unlockAt: number; tier: SkillTier };
+// Slice 21: Samuel said "you can create the name, make sure sounds cool". Every mastery now has 4 skills.
+// The names are Claude's picks (cool with a wink). Unlock levels and power are still PLACEHOLDERS.
+// Ids stay skill-, skill2-, skill3-, skill4- so old saves keep their skills.
 export const SKILL2_UNLOCK_MASTERY = 15;
 export const SKILL2_DAMAGE_MULT = 3;
-const SKILL2_NAMES: Record<MasteryId, string> = { sword: "Spinning Mistake", staff: "Fizzle Bolt", dagger: "Pocket Sand", arrow: "Arrow Drizzle", holy: "Polite Smite", strength: "Suplex Attempt", shield: "Shield Bonk", hammer: "Earth Tickle", gun: "Double Pew", tamer: "Call the Big Dog" };
-export const SKILLS: Skill[] = [
-  ...MASTERIES.map((m) => ({ id: `skill-${m.id}`, name: SKILL_NAMES[m.id], mastery: m.id, unlockAt: SKILL_UNLOCK_MASTERY, tier: 1 as const })),
-  ...MASTERIES.map((m) => ({ id: `skill2-${m.id}`, name: SKILL2_NAMES[m.id], mastery: m.id, unlockAt: SKILL2_UNLOCK_MASTERY, tier: 2 as const })),
-];
+export const SKILL_TIER_UNLOCK: Record<SkillTier, number> = { 1: SKILL_UNLOCK_MASTERY, 2: SKILL2_UNLOCK_MASTERY, 3: 30, 4: 45 };
+export const SKILL_TIER_DAMAGE: Record<SkillTier, number> = { 1: SKILL_DAMAGE_MULT, 2: SKILL2_DAMAGE_MULT, 3: 4, 4: 6 };
+export const SKILL_TIER_RANGE: Record<SkillTier, number> = { 1: 1.2, 2: 1.5, 3: 1.8, 4: 2.2 };
+export const SKILL_NAMES: Record<MasteryId, [string, string, string, string]> = {
+  sword: ["Rising Slash", "Crescent Cleave", "Spinning Mistake", "Skyfall Edge"],
+  staff: ["Ember Flick", "Arc Lash", "Thunder Tantrum", "Meteor Hissy Fit"],
+  dagger: ["Back Poke", "Pocket Sand", "Shadow Stitch", "Thousand Paper Cuts"],
+  arrow: ["Lucky Shot", "Arrow Drizzle", "Comet Piercer", "Hail of Regret"],
+  holy: ["Halo Tap", "Polite Smite", "Radiant Verdict", "Heaven's Uppercut"],
+  strength: ["Iron Knuckle", "Suplex Attempt", "Mountain Breaker", "One Punch Problem"],
+  shield: ["Iron Stance", "Shield Bonk", "Bulwark Slam", "Wall of Nope"],
+  hammer: ["Big Whack", "Earth Tickle", "Quake Smash", "Worldsplitter"],
+  gun: ["Quickdraw", "Double Tap", "Buckshot Barrage", "Big Iron Finale"],
+  tamer: ["Treat Throw", "Call the Big Dog", "Stampede", "Beast King's Roar"],
+};
+const TIERS: SkillTier[] = [1, 2, 3, 4];
+const skillId = (t: SkillTier, m: MasteryId) => (t === 1 ? `skill-${m}` : `skill${t}-${m}`);
+export const SKILLS: Skill[] = TIERS.flatMap((t) => MASTERIES.map((m) => ({ id: skillId(t, m.id), name: SKILL_NAMES[m.id][t - 1], mastery: m.id, unlockAt: SKILL_TIER_UNLOCK[t], tier: t })));
 
 // Decided: merge needs character level 30 and mastery level 50 in both masteries.
 export const MERGE_CHAR_LEVEL = 30;
@@ -116,13 +131,26 @@ export const MERGES: { id: string; a: MasteryId; b: MasteryId; note: string }[] 
   { id: "holy-shield", a: "holy", b: "shield", note: "support / tank / heal" },
   { id: "hammer-staff", a: "hammer", b: "staff", note: "crafts temporary magical weapons" },
 ];
-export const mergeTitleName = (m: { note: string }) => `${m.note}`;
+// Slice 21: merge title names are Claude's picks. Samuel's descriptions above stay as they are.
+export const MERGE_TITLE_NAMES: Record<string, string> = {
+  "sword-staff": "Spellblade",
+  "sword-shield": "Sword Knight",
+  "staff-dagger": "Silent Witch",
+  "staff-holy": "Holy Mage",
+  "arrow-staff": "Elemental Rogue",
+  "arrow-strength": "Point-Blank Sniper",
+  "holy-strength": "Divine Brawler",
+  "holy-shield": "Bastion Saint",
+  "hammer-staff": "Runesmith",
+};
+export const mergeTitleName = (m: { id?: string; note: string }) => (m.id && MERGE_TITLE_NAMES[m.id]) || m.note;
 
 // ---- Slice 4 (ranks and zones) ----
 
 // Rank ladder. Samuel gave only F (start), A (the attack happens) and SSS (top). The ranks between are PLACEHOLDERS.
 export const RANKS = ["F", "E", "D", "C", "B", "A", "S", "SS", "SSS"];
-export const RANK_NAMES = ["Fresh Meat", "Errand Runner", "Local Nuisance", "Reliable-ish", "Respected", "Guild Pillar", "Legend", "Myth", "Living Disaster"]; // draft
+// Slice 21: rank nicknames are Claude's picks (the letters are Samuel's).
+export const RANK_NAMES = ["Fresh Meat", "Dungeon Intern", "Pest Hunter", "Blade for Hire", "Ironclad", "Guild Vanguard", "Living Legend", "Mythbreaker", "Walking Catastrophe"];
 export const SEAL_RANK = "A"; // decided: the master is sealed when the main character reaches Rank A
 export const SEAL_TEXT = "The guild is attacked! The Guild Master seals himself inside the guild building with a forbidden skill. The hall is a mess.";
 
@@ -193,8 +221,9 @@ export const FUNDS_PER_QUEST = { trial: 5, rank: 5, special: 10, exam: 15, rankU
 // Win condition. Samuel said: 3 SSS members including the main character, plus other requirements. Allies are not built yet.
 // The other requirements below are Claude's DRAFT (Samuel to change): all staff hired, one merge done, the ritual costs guild funds.
 // Allies (Samuel: main character + 2 allies are the top 3 A-ranks when the guild is attacked; whoever meets the conditions becomes master).
-// Names are DRAFT. Allies start at the seal rank and are ranked up with guild funds (cost is a PLACEHOLDER).
-export const ALLIES = [{ id: "ally-1", name: "Rook" }, { id: "ally-2", name: "Pip" }];
+// Slice 21: ally names are Claude's picks (replacing the Rook and Pip drafts). Allies start at the seal rank and are ranked up with guild funds (cost is a PLACEHOLDER).
+// Dax Ironvow: a huge, serious knight who is secretly scared of slimes. Sable Nightwhistle: a thief who swears she is retired.
+export const ALLIES = [{ id: "ally-1", name: "Dax Ironvow" }, { id: "ally-2", name: "Sable Nightwhistle" }];
 export const allyRankCost = (toRankIndex: number) => 5 * (toRankIndex - 4); // S 10, SS 15, SSS 20 (placeholder)
 export const WIN_RANK = "SSS";
 export const WIN_FUNDS = 100; // placeholder
@@ -226,9 +255,9 @@ export const JUNK_CONNOISSEUR_DAMAGE = 1;
 export type Species = { id: string; name: string; hpMult: number; damage: number; speedMult: number; exp: number; coins: number };
 export const SPECIES: Species[] = [
   { id: "slime", name: MONSTER.name, hpMult: 1, damage: MONSTER.damage, speedMult: 1, exp: MONSTER.exp, coins: MONSTER.coins },
-  { id: "cave-bat", name: "Damp Bat", hpMult: 0.7, damage: 1, speedMult: 1.6, exp: 5, coins: 1 },
-  { id: "mushroom", name: "Grumpy Mushroom", hpMult: 1.5, damage: 2, speedMult: 0.6, exp: 6, coins: 2 },
-  { id: "apple", name: "Rotten Apple Knight", hpMult: 1.3, damage: 2, speedMult: 0.9, exp: 8, coins: 2 },
+  { id: "cave-bat", name: "Gloom Bat", hpMult: 0.7, damage: 1, speedMult: 1.6, exp: 5, coins: 1 },
+  { id: "mushroom", name: "Grudgeshroom", hpMult: 1.5, damage: 2, speedMult: 0.6, exp: 6, coins: 2 },
+  { id: "apple", name: "Rotcore Knight", hpMult: 1.3, damage: 2, speedMult: 0.9, exp: 8, coins: 2 },
 ];
 export const ZONE_SPECIES: string[][] = [["slime"], ["cave-bat", "mushroom"], ["apple", "mushroom", "cave-bat"]];
 
@@ -236,9 +265,9 @@ export const ZONE_SPECIES: string[][] = [["slime"], ["cave-bat", "mushroom"], ["
 export type RankQuest = { id: string; title: string; target: string; where: string; kills: number; species?: string; zone: number };
 export const RANK_QUESTS: RankQuest[] = [
   { id: "pest-control", title: RANK_QUEST.title, target: "monsters", where: "anywhere", kills: RANK_QUEST.kills, zone: 0 },
-  { id: "bat-problem", title: "Bat Problem", target: "Damp Bats", where: "in the Damp Cave", kills: 3, species: "cave-bat", zone: 1 },
-  { id: "mushroom-harvest", title: "Mushroom Harvest", target: "Grumpy Mushrooms", where: "in the cave or the orchard", kills: 2, species: "mushroom", zone: 1 },
-  { id: "apple-picking", title: "Apple Picking (Violent)", target: "Rotten Apple Knights", where: "in the Cursed Orchard", kills: 2, species: "apple", zone: 2 },
+  { id: "bat-problem", title: "Batpocalypse", target: "Gloom Bats", where: "in the Damp Cave", kills: 3, species: "cave-bat", zone: 1 },
+  { id: "mushroom-harvest", title: "Grudge Match", target: "Grudgeshrooms", where: "in the cave or the orchard", kills: 2, species: "mushroom", zone: 1 },
+  { id: "apple-picking", title: "Apple Picking (Violent)", target: "Rotcore Knights", where: "in the Cursed Orchard", kills: 2, species: "apple", zone: 2 },
 ];
 
 // ---- Slice 18 (Tamer pets) ----
@@ -280,10 +309,10 @@ export const BREED_LEVEL = 50;
 export const BREED_TAMING_LEVEL = 2;
 export type PetTrait = { id: string; name: string; text: string; damage?: number; speed?: number; reach?: number };
 export const PET_TRAITS: PetTrait[] = [
-  { id: "sharp-teeth", name: "Sharp Teeth", text: "+10% bite damage", damage: 0.1 },
-  { id: "quick-bite", name: "Quick Bite", text: "Bites 10% faster", speed: 0.1 },
-  { id: "long-leash", name: "Long Leash", text: "+10% reach", reach: 0.1 },
-  { id: "pack-snack", name: "Pack Snack", text: "+5% bite damage and bites 5% faster", damage: 0.05, speed: 0.05 },
+  { id: "sharp-teeth", name: "Doomfang", text: "+10% bite damage", damage: 0.1 },
+  { id: "quick-bite", name: "Blitz Chomp", text: "Bites 10% faster", speed: 0.1 },
+  { id: "long-leash", name: "Shadow Lunge", text: "+10% reach", reach: 0.1 },
+  { id: "pack-snack", name: "Pack Frenzy", text: "+5% bite damage and bites 5% faster", damage: 0.05, speed: 0.05 },
 ];
 export const LEARNABLE_TRAITS = ["sharp-teeth", "quick-bite", "long-leash"];
 export const SPECIES_TRAIT: Record<string, string> = { slime: "pack-snack", "cave-bat": "quick-bite", mushroom: "sharp-teeth", apple: "long-leash" };
@@ -297,7 +326,7 @@ export const SEASON_CAP = 1000;
 export type SeasonStat = "kills" | "tames" | "quests";
 export type SeasonalTitle = { id: string; name: string; how: string; stat: SeasonStat; goal: number };
 export const SEASONAL_TITLES: SeasonalTitle[] = [
-  { id: "season-slayer", name: "Seasonal Slayer", how: "Defeat 100 monsters this season", stat: "kills", goal: 100 },
-  { id: "season-tamer", name: "Seasonal Tamer", how: "Tame 3 pets this season", stat: "tames", goal: 3 },
-  { id: "season-climber", name: "Seasonal Climber", how: "Finish 5 rank quests this season", stat: "quests", goal: 5 },
+  { id: "season-slayer", name: "Season Reaper", how: "Defeat 100 monsters this season", stat: "kills", goal: 100 },
+  { id: "season-tamer", name: "Beast Whisperer", how: "Tame 3 pets this season", stat: "tames", goal: 3 },
+  { id: "season-climber", name: "Ladder Breaker", how: "Finish 5 rank quests this season", stat: "quests", goal: 5 },
 ];
