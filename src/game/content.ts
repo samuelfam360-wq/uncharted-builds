@@ -134,6 +134,22 @@ export const STAFF: { id: string; role: string; name: string; cost: number }[] =
   cost: 5 * (i + 1),
 }));
 export const HEALER_ID = "healer"; // placeholder effect: free full heal at the registration desk
+
+// ---- Slice 11 (staff effects) ----
+// Samuel has not decided what each staff member does. All effects and numbers below are Claude's DRAFT (PLACEHOLDER).
+export const STAFF_EFFECTS: Record<string, string> = {
+  "front-desk": "Rank quests need 1 fewer defeat (she sorts the paperwork)",
+  "quest-board-manager": "Rank quests also pay you 3 coins",
+  accountant: "Guild funds from quests and rank-ups +50%",
+  healer: "Free full heal at the registration desk",
+  cook: "A hearty meal: +2 max HP",
+  "pet-keeper": "The guild cat finds 1 extra coin per defeat",
+};
+export const FRONT_DESK_KILL_CUT = 1;
+export const BOARD_MANAGER_COINS = 3;
+export const ACCOUNTANT_MULT = 1.5;
+export const COOK_MAX_HP = 2;
+export const PET_KEEPER_COINS = 1;
 export const SEALED_DOOR_TEXT = "The sealed door of the Guild Master. Something glows inside.";
 
 // ---- Slice 6 (sealed master hologram) ----

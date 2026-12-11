@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, RANK_QUEST, SEAL_TEXT, SEALED_DOOR_TEXT, HOLOGRAM_INTRO, PREVIEW_MORE, TIPS, ALLIES, allyRankCost, WIN_TEXT, RANK_NAMES, STAFF, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
+import { APTITUDE_TEST, BACKSTORY_CARDS, FORM_QUESTION, JUNK_WEAPONS, MASTERIES, MASTERY_CAP, MASTERY_TITLE_LEVEL, MASTER_REMARK, MERGES, MERGE_CHAR_LEVEL, MERGE_MASTERY_LEVEL, EXAM, MONSTER, PLACEHOLDER_NOTE, RANKS, RANK_QUEST, SEAL_TEXT, SEALED_DOOR_TEXT, HOLOGRAM_INTRO, PREVIEW_MORE, TIPS, ALLIES, allyRankCost, WIN_TEXT, RANK_NAMES, STAFF, STAFF_EFFECTS, HEALER_ID, SKILLS, SPECIAL_QUEST, ZONES, rankReq, SKILL_CAP, SLOT_UNLOCK_LEVELS, TITLE_BONUS_HP, TRIAL_QUEST, mergeTitleName, masteryXpNeeded, skillXpNeeded } from "@/game/content";
 import {
-  GRIDS, MAP_H, MAP_W, SPOT_LABEL, TILE, addTip, allyRankUp, canAllyRankUp, canEnterZone, canFreeMaster, freeMaster, winChecks, canHire, cancelQuest, mergePreview, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
+  GRIDS, MAP_H, MAP_W, SPOT_LABEL, TILE, addTip, allyRankUp, canAllyRankUp, canEnterZone, canFreeMaster, freeMaster, winChecks, canHire, cancelQuest, mergePreview, guildProgress, healAtGuild, hireStaff, castSkill, combineSkills, doMerge, equipTitle, equipWeapon, equippedWeapons, expNeeded, mergeStatus, nearbySpot, rankUp, rankUpReady, respawnIfEmpty, rankQuestKills, startQuest, travel, skillBar, slotsUnlocked, step, titleName,
   type GameEvent, type GameState, type Spot,
 } from "@/game/engine";
 import { loadState, logAction, resetSave, saveState } from "@/game/save";
@@ -151,7 +151,7 @@ export default function Game() {
       {s.sealed && <div className="rounded bg-panel px-2 py-1 text-xs text-muted">Guild rebuilt: {s.staff.length}/{STAFF.length} staff · {s.won ? "Guild Master freed!" : "Guild Master sealed"}</div>}
       <div className="rounded bg-panel px-2 py-1 text-xs text-muted">
         {ZONES[s.zone].name} · rank progress: {s.rankProgress.quests}/{rankReq(s.rank).quests} quests, special {s.rankProgress.special ? "done" : "no"}, exam {s.rankProgress.exam ? "passed" : "no"}
-        {s.active ? ` · active: ${s.active.type}${s.active.type === "rank" ? ` ${s.active.kills}/${RANK_QUEST.kills}` : ""}` : ""}
+        {s.active ? ` · active: ${s.active.type}${s.active.type === "rank" ? ` ${s.active.kills}/${rankQuestKills(s)}` : ""}` : ""}
       </div>
       {bar.length > 0 && (
         <div className="flex flex-wrap gap-2">
@@ -377,7 +377,7 @@ function PanelView({ panel, s, step: st, setStep, close, commit, say, openMsg }:
             <p className="mt-2">Rebuild the guild by hiring staff. Rebuilt: {s.staff.length}/{STAFF.length} Staff are paid from guild funds (you have {s.guildFunds}); quests and rank-ups add to the funds, your coins stay yours.</p>
             {STAFF.map((st) => (
               <button key={st.id} disabled={s.staff.includes(st.id) || !canHire(s, st.id)} className={`${btn} disabled:opacity-50`} onClick={() => { for (const e of hireStaff(s, st.id)) logAction(e.type, { ...e }); say(`Hired: ${st.name}`); commit(); }}>
-                {st.name} (cost {st.cost}){s.staff.includes(st.id) ? " [hired]" : ""}{st.id === HEALER_ID ? " - heals you at the desk [PLACEHOLDER effect]" : " - effect not decided yet"}
+                {st.name} (cost {st.cost}){s.staff.includes(st.id) ? " [hired]" : ""} - {STAFF_EFFECTS[st.id]} [DRAFT effect]
               </button>
             ))}
             <p className="mt-3"><b>Your allies</b> <span className="text-muted">(draft names; ranked up with guild funds)</span></p>
@@ -435,7 +435,7 @@ function RankSection({ s, commit, say, openMsg, btn }: { s: GameState; commit: (
       {s.active && <p className="mt-1">Active: {s.active.type === "rank" ? RANK_QUEST.title : s.active.type === "special" ? SPECIAL_QUEST.title : EXAM.title}. <button className="underline" onClick={() => { cancelQuest(s); commit(); }}>Cancel</button></p>}
       {!last && !s.active && (
         <>
-          <button className={btn} onClick={() => take("rank")}>{RANK_QUEST.title}: {RANK_QUEST.text}</button>
+          <button className={btn} onClick={() => take("rank")}>{RANK_QUEST.title}: Defeat {rankQuestKills(s)} monsters.</button>
           {!s.rankProgress.special && <button className={btn} onClick={() => take("special")}>{SPECIAL_QUEST.title}: {SPECIAL_QUEST.text}</button>}
           {!s.rankProgress.exam && <button className={btn} onClick={() => take("exam")}>{EXAM.title}: {EXAM.text}</button>}
         </>

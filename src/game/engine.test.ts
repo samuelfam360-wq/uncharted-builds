@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
+import { rankQuestKills, enterField, leaveField, allyRankUp, canAllyRankUp, winChecks, canFreeMaster, freeMaster, addTip, mergePreview, canHire, guildProgress, healAtGuild, hireStaff, canEnterZone, cancelQuest, rankUp, rankUpReady, startQuest, travel, castSkill, combineSkills, doMerge, equipWeapon, equippedWeapons, mergeStatus, skillBar, slotsUnlocked, titleName, equipTitle, gainMastery, newMasteries } from "./engine";
 import { migrate } from "./save";
 import { MASTERY_TITLE_LEVEL, masteryXpNeeded } from "./content";
 import { FTILE, GROUND_TOP, MH, PH } from "./field";
@@ -404,5 +404,31 @@ describe("engine", () => {
     const m = migrate(JSON.parse(JSON.stringify(f)));
     expect(m.mode).toBe("field"); expect(m.monsters.length).toBeGreaterThan(0);
     leaveField(f); expect(f.mode).toBe("hall");
+  });
+
+  it("staff effects: front desk, board manager, accountant, cook and pet keeper (draft)", () => {
+    const s = newState(); s.sealed = true; s.guildFunds = 1000;
+    expect(rankQuestKills(s)).toBe(3);
+    hireStaff(s, "front-desk");
+    expect(rankQuestKills(s)).toBe(2);
+    hireStaff(s, "quest-board-manager"); hireStaff(s, "accountant");
+    const hp = s.player.maxHp;
+    hireStaff(s, "cook");
+    expect(s.player.maxHp).toBe(hp + 2);
+    hireStaff(s, "pet-keeper");
+    s.weaponSlots[0] = "junk-sword";
+    startQuest(s, "rank");
+    const funds = s.guildFunds, coins = s.player.coins;
+    s.player.x = 12 * TILE; s.player.y = 4.5 * TILE; s.player.facing = { x: 1, y: 0 };
+    let got = 0;
+    for (let i = 0; i < 2; i++) {
+      s.monsters = [{ x: 12 * TILE + 15, y: 4.5 * TILE, hp: 1, hitCd: 9 }];
+      s.player.cds = [0, 0, 0, 0];
+      for (const e of step(s, { dx: 0, dy: 0, attack: true }, 0.016)) if (e.type === "monster_killed") got += e.coins;
+    }
+    expect(got).toBe(4); // 1 coin per defeat + 1 from the guild cat
+    expect(s.rankProgress.quests).toBe(1); // done after 2 defeats
+    expect(s.guildFunds - funds).toBe(8); // 5 funds, +50% rounded up
+    expect(s.player.coins - coins).toBe(4 + 3); // defeats plus the board manager's 3 coins
   });
 });
